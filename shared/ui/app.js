@@ -108,7 +108,7 @@
   function toast(msg, ms) {
     if (!toastEl) {
       toastEl = document.createElement('div');
-      toastEl.style.cssText = 'position:fixed;left:50%;bottom:60px;transform:translateX(-50%);background:rgba(0,0,0,0.78);color:#fff;padding:10px 18px;border-radius:20px;font-size:13px;z-index:9999;pointer-events:none;max-width:80%;text-align:center;';
+      toastEl.style.cssText = 'position:fixed;left:50%;top:6px;transform:translateX(-50%);background:rgba(0,0,0,0.85);color:#fff;padding:6px 16px;border-radius:14px;font-size:12px;z-index:9999;pointer-events:none;max-width:60%;text-align:center;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
       document.body.appendChild(toastEl);
     }
     toastEl.textContent = msg;
@@ -208,22 +208,22 @@
   // 收藏按钮：左键收藏当前页；Shift+左键 或 当前页已收藏 时打开面板
   btnBookmark.addEventListener('click', (e) => {
     if (e.shiftKey) {
-      openBookmarkPanel();
+      toast('收藏列表将在后续版本加入', 2000);
       return;
     }
     const active = lastTabs.find(t => t.active);
     if (!active || !active.url || active.url === 'about:blank') {
-      openBookmarkPanel();
+      toast('当前页面无法收藏', 2000);
       return;
     }
     shell.getBookmarks().then((list) => {
       if (list.some(b => b.url === active.url)) {
-        openBookmarkPanel();
+        toast('该页已收藏', 1500);
         return;
       }
       shell.addBookmark({ title: active.title || active.url, url: active.url }).then(() => {
         toast('已收藏', 1500);
-      }).catch(() => {});
+      }).catch(() => toast('收藏失败', 2000));
     }).catch(() => {});
   });
 
