@@ -1,4 +1,4 @@
-const { app, BrowserWindow, WebContentsView, ipcMain, dialog } = require('electron');
+const { app, BrowserWindow, WebContentsView, ipcMain, dialog, session } = require('electron');
 const path = require('path');
 const fs = require('fs');
 
@@ -51,17 +51,33 @@ if (!portableWriteFail) {
   app.setPath('downloads', downloadsDir);
 }
 
-// ── UI 路径 ──
-// 打包后 CI 会把仓库根的 shared/ 复制到 windows/shared/；本地开发时 shared/ 在项目根。
-// 用 existsSync 两种布局都能找到。
 function resolveUiPath() {
   const packaged = path.join(__dirname, 'shared', 'ui', 'index.html');
   if (fs.existsSync(packaged)) return packaged;
   return path.join(__dirname, '..', 'shared', 'ui', 'index.html');
 }
 
+// ── 收藏持久化 ──
+const bookmarksPath = path.join(userDataDir, 'bookmarks.json');
+
+function readBookmarks() {
+  try {
+    return JSON.parse(fs.readFileSync(bookmarksPath, 'utf8'));
+  } catch (e) {
+    return [];
+  }
+}
+
+function writeBookmarks(list) {
+  try {
+    fs.writeFileSync(bookmarksPath, JSON.stringify(list, null, 2), 'utf8');
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
 // ── 窗口与多标签 ──
-// 顶部 UI 区（标签栏 + 地址栏）高度，必须与 shared/ui/index.html 的 CSS 一致
 const TAB_BAR_HEIGHT = 80;
 
 let mainWindow = null;
@@ -116,7 +132,27 @@ function notifyTabs() {
   const list = tabs.map(tabSnapshot);
   try {
     mainWindow.webContents.send('tabs:updated', list);
-  } catch (e) { /* UI 未就绪时忽略 */ }
+  } catch (e) {}
+}
+
+function notifyNavState() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (mainWindow.webContents.isDestroyed()) return;
+  const tab = tabs.find(t => t.id === activeTabId);
+  if (!tab) {
+    try {
+      mainWindow.webContents.send('tab:nav-state', { canGoBack: false, canGoForward: false, loading: false });
+    } catch (e) {}
+    return;
+  }
+  const wc = tab.view.webContents;
+  try {
+    mainWindow.webContents.send('tab:nav-state', {
+      canGoBack: wc.canGoBack(),
+      canGoForward: wc.canGoForward(),
+      loading: wc.isLoading()
+    });
+  } catch (e) {}
 }
 
 function createTab(url) {
@@ -140,10 +176,18 @@ function createTab(url) {
   view.webContents.on('did-navigate', (e, navUrl) => {
     tab.url = navUrl;
     notifyTabs();
+    if (id === activeTabId) notifyNavState();
   });
   view.webContents.on('did-navigate-in-page', (e, navUrl) => {
     tab.url = navUrl;
     notifyTabs();
+    if (id === activeTabId) notifyNavState();
+  });
+  view.webContents.on('did-start-loading', () => {
+    if (id === activeTabId) notifyNavState();
+  });
+  view.webContents.on('did-stop-loading', () => {
+    if (id === activeTabId) notifyNavState();
   });
 
   const target = url && url.trim() ? url : 'about:blank';
@@ -165,6 +209,7 @@ function switchTab(id) {
   tab.view.setVisible(true);
   layoutActiveView();
   notifyTabs();
+  notifyNavState();
 }
 
 function closeTab(id) {
@@ -184,6 +229,7 @@ function closeTab(id) {
     } else {
       activeTabId = null;
       notifyTabs();
+      notifyNavState();
     }
   } else {
     notifyTabs();
@@ -210,6 +256,40 @@ ipcMain.handle('tab:navigate', (e, url) => {
 });
 ipcMain.handle('tab:get-list', () => tabs.map(tabSnapshot));
 
+// ── IPC：导航控制 ──
+ipcMain.handle('tab:go-back', () => {
+  if (activeTabId === null) return;
+  const tab = tabs.find(t => t.id === activeTabId);
+  if (tab && tab.view.webContents.canGoBack()) tab.view.webContents.goBack();
+});
+ipcMain.handle('tab:go-forward', () => {
+  if (activeTabId === null) return;
+  const tab = tabs.find(t => t.id === activeTabId);
+  if (tab && tab.view.webContents.canGoForward()) tab.view.webContents.goForward();
+});
+ipcMain.handle('tab:reload', () => {
+  if (activeTabId === null) return;
+  const tab = tabs.find(t => t.id === activeTabId);
+  if (tab) tab.view.webContents.reload();
+});
+
+// ── IPC：收藏 ──
+ipcMain.handle('app:get-bookmarks', () => readBookmarks());
+ipcMain.handle('app:add-bookmark', (e, bm) => {
+  const list = readBookmarks();
+  list.push(bm);
+  writeBookmarks(list);
+  return list;
+});
+ipcMain.handle('app:remove-bookmark', (e, idx) => {
+  const list = readBookmarks();
+  if (idx >= 0 && idx < list.length) {
+    list.splice(idx, 1);
+    writeBookmarks(list);
+  }
+  return list;
+});
+
 app.whenReady().then(() => {
   if (portableWriteFail) {
     dialog.showMessageBox({
@@ -220,9 +300,29 @@ app.whenReady().then(() => {
     });
   }
 
+  // 下载处理：静默保存到 Downloads 目录，同名自动加序号
+  session.defaultSession.on('will-download', (event, item) => {
+    const filename = item.getFilename() || 'download';
+    let target = path.join(downloadsDir, filename);
+    let idx = 1;
+    while (fs.existsSync(target)) {
+      const ext = path.extname(filename);
+      const base = path.basename(filename, ext);
+      target = path.join(downloadsDir, base + ' (' + idx + ')' + ext);
+      idx++;
+    }
+    item.setSavePath(target);
+    item.once('done', (e, state) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        try {
+          mainWindow.webContents.send('download:done', { state, path: target, filename });
+        } catch (err) {}
+      }
+    });
+  });
+
   createWindow();
 
-  // 窗口 UI 加载完毕后创建首个空标签
   mainWindow.webContents.on('did-finish-load', () => {
     if (tabs.length === 0) createTab('');
   });
