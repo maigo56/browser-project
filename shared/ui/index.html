@@ -5,20 +5,61 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>便携浏览器</title>
 <style>
-  html, body { margin: 0; padding: 0; height: 100%; font-family: 'Microsoft YaHei', 'PingFang SC', sans-serif; background: #f5f6f7; color: #222; }
-  #titlebar { height: 40px; display: flex; align-items: center; padding: 0 12px; background: #e9ebee; -webkit-app-region: drag; user-select: none; }
-  #titlebar .app-title { font-size: 13px; color: #555; }
-  #welcome { padding: 40px; }
-  #welcome h1 { font-size: 20px; margin: 0 0 12px; }
-  #welcome p { font-size: 14px; color: #666; margin: 4px 0; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; height: 100%; font-family: 'Microsoft YaHei', 'PingFang SC', sans-serif; background: #f5f6f7; color: #222; overflow: hidden; }
+
+  /* 顶部 UI 区：严格 80px = tabbar(40) + addressbar(40) */
+  #topbar { height: 80px; display: flex; flex-direction: column; background: #e9ebee; user-select: none; }
+
+  /* ── 第 1 行：标签栏 40px ── */
+  #tabbar { height: 40px; display: flex; align-items: flex-end; padding: 4px 4px 0 8px; -webkit-app-region: drag; }
+  #tabs { flex: 1; display: flex; align-items: flex-end; gap: 2px; overflow: hidden; -webkit-app-region: no-drag; }
+  .tab { min-width: 100px; max-width: 220px; height: 32px; display: flex; align-items: center; padding: 0 8px; background: #dde0e4; border-radius: 8px 8px 0 0; font-size: 12px; color: #444; cursor: pointer; position: relative; -webkit-app-region: no-drag; }
+  .tab.active { background: #f5f6f7; color: #111; }
+  .tab .tab-title { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .tab .tab-close { width: 16px; height: 16px; line-height: 14px; text-align: center; border-radius: 50%; font-size: 11px; color: #888; margin-left: 4px; }
+  .tab .tab-close:hover { background: #c4c8cc; color: #222; }
+  #new-tab-btn { width: 28px; height: 28px; margin: 0 4px 2px 4px; border: none; background: transparent; font-size: 18px; color: #555; cursor: pointer; border-radius: 4px; -webkit-app-region: no-drag; }
+  #new-tab-btn:hover { background: #d5d8dc; }
+  #win-controls { display: flex; gap: 0; -webkit-app-region: no-drag; }
+  #win-controls button { width: 42px; height: 32px; border: none; background: transparent; color: #444; font-size: 12px; cursor: pointer; }
+  #win-controls button:hover { background: #d5d8dc; }
+  #win-controls #win-close:hover { background: #e81123; color: #fff; }
+
+  /* ── 第 2 行：地址栏 40px ── */
+  #addressbar { height: 40px; display: flex; align-items: center; padding: 4px 8px; gap: 4px; background: #f5f6f7; border-bottom: 1px solid #d5d8dc; -webkit-app-region: no-drag; }
+  #addressbar .icon-btn { width: 32px; height: 32px; border: none; background: transparent; font-size: 15px; color: #555; cursor: pointer; border-radius: 4px; }
+  #addressbar .icon-btn:hover { background: #e0e3e7; }
+  #addressbar .icon-btn:disabled { color: #bbb; cursor: default; }
+  #addressbar .icon-btn:disabled:hover { background: transparent; }
+  #addr-input { flex: 1; height: 32px; padding: 0 12px; border: 1px solid #d5d8dc; border-radius: 16px; font-size: 13px; background: #fff; outline: none; }
+  #addr-input:focus { border-color: #4a90e2; }
+
+  /* 下方网页区由 WebContentsView 覆盖，HTML 层不渲染任何东西 */
 </style>
 </head>
 <body>
-  <div id="titlebar"><span class="app-title">便携浏览器 0.1.0</span></div>
-  <div id="welcome">
-    <h1>欢迎</h1>
-    <p>当前为最小可验证版本，仅用于确认打包链路与便携数据目录生效。</p>
-    <p>浏览器界面、TTS 朗读、下载等功能将在后续批次加入。</p>
+  <div id="topbar">
+    <div id="tabbar">
+      <div id="tabs"></div>
+      <button id="new-tab-btn" title="新建标签页">+</button>
+      <div id="win-controls">
+        <button id="win-min" title="最小化">━</button>
+        <button id="win-max" title="最大化">□</button>
+        <button id="win-close" title="关闭">✕</button>
+      </div>
+    </div>
+    <div id="addressbar">
+      <button class="icon-btn" id="nav-back" title="后退" disabled>←</button>
+      <button class="icon-btn" id="nav-forward" title="前进" disabled>→</button>
+      <button class="icon-btn" id="nav-reload" title="刷新">↻</button>
+      <input id="addr-input" type="text" placeholder="输入网址或搜索..." />
+      <button class="icon-btn" id="btn-tts" title="朗读">🔊</button>
+      <button class="icon-btn" id="btn-bookmark" title="收藏">★</button>
+      <button class="icon-btn" id="btn-download" title="下载">↓</button>
+      <button class="icon-btn" id="btn-menu" title="菜单">≡</button>
+    </div>
   </div>
+  <!-- 下方区域由 WebContentsView 接管；HTML 层的 body 剩余空间透明，不需要元素 -->
 </body>
 </html>
