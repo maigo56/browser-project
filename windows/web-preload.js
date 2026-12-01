@@ -8,7 +8,6 @@ let overlayRoot = null;
 let highlightEls = [];
 let programmaticScroll = false;
 let autoScrollLocked = false;
-let userScrollTimer = null;
 
 const SKIP_TAGS = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'IFRAME', 'SVG', 'CANVAS', 'TEXTAREA', 'INPUT', 'SELECT']);
 const BLOCK_TAGS = new Set(['P', 'LI', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'BLOCKQUOTE', 'FIGCAPTION', 'TD', 'TH', 'PRE', 'ARTICLE', 'SECTION', 'DD', 'DT', 'ADDRESS', 'SUMMARY', 'DETAILS']);
@@ -208,6 +207,7 @@ function speakCurrent() {
 function finishReading() {
   state = 'idle';
   currentIndex = 0;
+  autoScrollLocked = false;
   clearHighlight();
   ipcRenderer.send('tts:state', { state: 'idle', index: 0, total: 0 });
 }
@@ -215,14 +215,6 @@ function finishReading() {
 window.addEventListener('scroll', () => {
   if (state !== 'reading' || programmaticScroll) return;
   autoScrollLocked = true;
-  if (userScrollTimer) clearTimeout(userScrollTimer);
-  userScrollTimer = setTimeout(() => {
-    autoScrollLocked = false;
-    if (state === 'reading' && currentIndex < blocks.length) {
-      const r = buildRange(blocks[currentIndex]);
-      if (r) scrollToBlock(r);
-    }
-  }, 3000);
 }, { passive: true });
 
 function sendVoices() {
@@ -270,6 +262,7 @@ ipcRenderer.on('tts:stop', () => {
   clearHighlight();
   currentIndex = 0;
   blocks = [];
+  autoScrollLocked = false;
   ipcRenderer.send('tts:state', { state: 'idle', index: 0, total: 0 });
 });
 
@@ -279,6 +272,13 @@ ipcRenderer.on('tts:set-options', (e, opts) => {
   if (opts.rate !== undefined) options.rate = Math.max(0.5, Math.min(2, parseFloat(opts.rate) || 1));
   if (opts.blockSize !== undefined) options.blockSize = Math.max(20, Math.min(500, parseInt(opts.blockSize) || 80));
   if (opts.scrollRatio !== undefined) options.scrollRatio = Math.max(0, Math.min(1, parseFloat(opts.scrollRatio) || 0.35));
+});
+
+ipcRenderer.on('tts:scroll-to-current', () => {
+  if (currentIndex >= blocks.length) return;
+  autoScrollLocked = false;
+  const r = buildRange(blocks[currentIndex]);
+  if (r) scrollToBlock(r);
 });
 
 ipcRenderer.send('tts:ready');
