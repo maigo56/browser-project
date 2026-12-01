@@ -20,6 +20,7 @@
     "files": [
       "main.js",
       "preload.js",
+      "web-preload.js",
       "shared/**/*"
     ],
     "win": {
