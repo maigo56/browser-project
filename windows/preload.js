@@ -66,6 +66,7 @@ contextBridge.exposeInMainWorld('browserShell', {
   ttsStop: () => ipcRenderer.invoke('tts:stop'),
   ttsSetOptions: (opts) => ipcRenderer.invoke('tts:set-options', opts),
   ttsGetOptions: () => ipcRenderer.invoke('tts:get-options'),
+  ttsScrollToCurrent: () => ipcRenderer.invoke('tts:scroll-to-current'),
 
   onTtsState: (callback) => {
     if (typeof callback !== 'function') return () => {};
