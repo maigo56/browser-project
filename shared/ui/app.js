@@ -21,17 +21,37 @@
   const winMax = $('win-max');
   const winClose = $('win-close');
   const progressBar = $('progress-bar');
+  const ttsBar = $('tts-bar');
+  const ttsStatusText = $('tts-status-text');
+  const ttsPauseBtn = $('tts-pause-btn');
+  const ttsStopBtn = $('tts-stop-btn');
   const panelLayer = $('panel-layer');
   const bookmarkPanel = $('bookmark-panel');
   const bookmarkList = $('bookmark-list');
   const settingsPanel = $('settings-panel');
+  const setTtsEngine = $('set-tts-engine');
   const setTtsRate = $('set-tts-rate');
   const setTtsRateVal = $('set-tts-rate-val');
+  const setTtsBlockSize = $('set-tts-block-size');
   const setTtsScrollRatio = $('set-tts-scroll-ratio');
   const setTtsScrollRatioVal = $('set-tts-scroll-ratio-val');
 
+  const BASE_UI_HEIGHT = 80;
+  const TTS_BAR_HEIGHT = 28;
+
   let lastTabs = [];
   let panelOpen = null;
+  let ttsState = 'idle';
+  let ttsIndex = 0;
+  let ttsTotal = 0;
+  let ttsActive = false;
+
+  function syncUiHeight() {
+    let h = BASE_UI_HEIGHT + (ttsActive ? TTS_BAR_HEIGHT : 0);
+    if (panelOpen !== null) h = 2000;
+    shell.setUiHeight(h).catch(() => {});
+    panelLayer.style.top = (BASE_UI_HEIGHT + (ttsActive ? TTS_BAR_HEIGHT : 0)) + 'px';
+  }
 
   // ── 窗口控制 ──
   winMin.addEventListener('click', () => shell.minimize());
@@ -40,15 +60,26 @@
 
   // ── 标签渲染 ──
   function renderTabs(list) {
+    const prevActive = lastTabs.find(t => t.active);
     lastTabs = list || [];
+    const nextActive = lastTabs.find(t => t.active);
+
+    if (prevActive && nextActive && prevActive.id !== nextActive.id) {
+      if (ttsState !== 'idle') {
+        ttsState = 'idle';
+        ttsIndex = 0;
+        ttsTotal = 0;
+        updateTtsBar();
+      }
+    }
+
     tabsEl.innerHTML = '';
     if (!lastTabs.length) {
       addrInput.value = '';
       return;
     }
-    const active = lastTabs.find(t => t.active);
-    if (active && document.activeElement !== addrInput) {
-      addrInput.value = active.url && active.url !== 'about:blank' ? active.url : '';
+    if (nextActive && document.activeElement !== addrInput) {
+      addrInput.value = nextActive.url && nextActive.url !== 'about:blank' ? nextActive.url : '';
     }
     lastTabs.forEach(t => {
       const el = document.createElement('div');
@@ -101,7 +132,6 @@
     else if (e.key === 'Escape') addrInput.blur();
   });
 
-  // ── 导航按钮 ──
   navBack.addEventListener('click', () => shell.goBack().catch(() => {}));
   navForward.addEventListener('click', () => shell.goForward().catch(() => {}));
   navReload.addEventListener('click', () => shell.reload().catch(() => {}));
@@ -122,9 +152,7 @@
     } else if (info.state === 'done') {
       progressBar.classList.remove('loading');
       progressBar.classList.add('done');
-      setTimeout(() => {
-        progressBar.classList.remove('done');
-      }, 400);
+      setTimeout(() => { progressBar.classList.remove('done'); }, 400);
     }
   });
 
@@ -143,7 +171,6 @@
     toastTimer = setTimeout(() => { toastEl.style.display = 'none'; }, ms || 2500);
   }
 
-  // ── 下载完成提示 ──
   shell.onDownloadDone((info) => {
     if (info.state === 'completed') {
       toast('已下载：' + info.filename + '（保存到程序目录 Downloads）', 3500);
@@ -164,11 +191,11 @@
       await closePanel();
       return;
     }
-    await shell.setUiHeight(2000).catch(() => {});
+    panelOpen = name;
     panelLayer.classList.remove('hidden');
     bookmarkPanel.classList.toggle('hidden', name !== 'bookmark');
     settingsPanel.classList.toggle('hidden', name !== 'settings');
-    panelOpen = name;
+    syncUiHeight();
     if (name === 'bookmark') renderBookmarks();
   }
 
@@ -178,10 +205,10 @@
     panelLayer.classList.add('hidden');
     bookmarkPanel.classList.add('hidden');
     settingsPanel.classList.add('hidden');
-    await shell.setUiHeight(80).catch(() => {});
+    syncUiHeight();
   }
 
-  // ── 收藏面板 ──
+  // ── 收藏 ──
   function renderBookmarks() {
     shell.getBookmarks().then((list) => {
       bookmarkList.innerHTML = '';
@@ -228,12 +255,8 @@
     });
   }
 
-  // ── 收藏按钮 ──
   btnBookmark.addEventListener('click', async (e) => {
-    if (e.shiftKey) {
-      openPanel('bookmark');
-      return;
-    }
+    if (e.shiftKey) { openPanel('bookmark'); return; }
     const active = lastTabs.find(t => t.active);
     if (!active || !active.url || active.url === 'about:blank') {
       openPanel('bookmark');
@@ -252,20 +275,120 @@
     }
   });
 
-  // ── 设置按钮 ──
   btnMenu.addEventListener('click', () => openPanel('settings'));
 
-  // ── TTS 按钮（功能待接入） ──
-  btnTts.addEventListener('click', () => {
-    toast('朗读功能将在下一批接入', 2000);
+  // ── TTS ──
+  function updateTtsBar() {
+    if (ttsState === 'idle') {
+      ttsActive = false;
+      ttsBar.classList.remove('active');
+      btnTts.textContent = '🔊';
+      btnTts.title = '朗读';
+    } else {
+      ttsActive = true;
+      ttsBar.classList.add('active');
+      const pos = ttsIndex + 1;
+      if (ttsState === 'reading') {
+        ttsStatusText.textContent = '朗读中 ' + pos + '/' + ttsTotal;
+        ttsPauseBtn.textContent = '暂停';
+        btnTts.textContent = '⏸';
+        btnTts.title = '暂停朗读';
+      } else if (ttsState === 'paused') {
+        ttsStatusText.textContent = '已暂停 ' + pos + '/' + ttsTotal;
+        ttsPauseBtn.textContent = '继续';
+        btnTts.textContent = '▶';
+        btnTts.title = '继续朗读';
+      }
+    }
+    syncUiHeight();
+  }
+
+  shell.onTtsState((data) => {
+    if (!data) return;
+    if (data.error === 'no-content') {
+      toast('当前页面没有可朗读的内容', 2000);
+      return;
+    }
+    ttsState = data.state || 'idle';
+    ttsIndex = data.index || 0;
+    ttsTotal = data.total || 0;
+    updateTtsBar();
   });
 
-  // ── 设置面板 range 联动显示 ──
+  shell.onTtsBlockState((data) => {
+    if (!data) return;
+    ttsIndex = data.index || 0;
+    ttsTotal = data.total || 0;
+    if (ttsState === 'reading' || ttsState === 'paused') updateTtsBar();
+  });
+
+  btnTts.addEventListener('click', async () => {
+    try {
+      if (ttsState === 'idle') await shell.ttsStart();
+      else if (ttsState === 'reading') await shell.ttsPause();
+      else if (ttsState === 'paused') await shell.ttsStart();
+    } catch (err) {}
+  });
+
+  ttsPauseBtn.addEventListener('click', async () => {
+    try {
+      if (ttsState === 'reading') await shell.ttsPause();
+      else if (ttsState === 'paused') await shell.ttsStart();
+    } catch (err) {}
+  });
+
+  ttsStopBtn.addEventListener('click', async () => {
+    try { await shell.ttsStop(); } catch (err) {}
+  });
+
+  // ── 语音列表与设置 ──
+  function fillVoices(voices) {
+    const current = setTtsEngine.value;
+    while (setTtsEngine.options.length > 1) setTtsEngine.remove(1);
+    if (!voices || !voices.length) return;
+    voices.forEach(v => {
+      const opt = document.createElement('option');
+      opt.value = v.name;
+      opt.textContent = v.name + ' (' + v.lang + ')';
+      setTtsEngine.appendChild(opt);
+    });
+    if (current) setTtsEngine.value = current;
+  }
+
+  shell.onTtsVoices(fillVoices);
+
+  shell.ttsGetOptions().then((data) => {
+    if (!data) return;
+    if (data.voiceName !== undefined) setTtsEngine.value = data.voiceName;
+    if (data.rate !== undefined) {
+      setTtsRate.value = data.rate;
+      setTtsRateVal.textContent = parseFloat(data.rate).toFixed(1);
+    }
+    if (data.blockSize !== undefined) setTtsBlockSize.value = data.blockSize;
+    if (data.scrollRatio !== undefined) {
+      setTtsScrollRatio.value = data.scrollRatio;
+      setTtsScrollRatioVal.textContent = parseFloat(data.scrollRatio).toFixed(2);
+    }
+    if (data.voices) fillVoices(data.voices);
+  }).catch(() => {});
+
+  setTtsEngine.addEventListener('change', () => {
+    shell.ttsSetOptions({ voiceName: setTtsEngine.value }).catch(() => {});
+  });
   setTtsRate.addEventListener('input', () => {
     setTtsRateVal.textContent = parseFloat(setTtsRate.value).toFixed(1);
   });
+  setTtsRate.addEventListener('change', () => {
+    shell.ttsSetOptions({ rate: parseFloat(setTtsRate.value) }).catch(() => {});
+  });
+  setTtsBlockSize.addEventListener('change', () => {
+    shell.ttsSetOptions({ blockSize: parseInt(setTtsBlockSize.value) || 80 }).catch(() => {});
+  });
   setTtsScrollRatio.addEventListener('input', () => {
     setTtsScrollRatioVal.textContent = parseFloat(setTtsScrollRatio.value).toFixed(2);
+  });
+  setTtsScrollRatio.addEventListener('change', () => {
+    shell.ttsSetOptions({ scrollRatio: parseFloat(setTtsScrollRatio.value) }).catch(() => {});
   });
 
   // ── 面板关闭 ──

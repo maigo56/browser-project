@@ -58,5 +58,31 @@ contextBridge.exposeInMainWorld('browserShell', {
     const listener = (_event, info) => callback(info);
     ipcRenderer.on('download:done', listener);
     return () => ipcRenderer.removeListener('download:done', listener);
+  },
+
+  // ── TTS 朗读控制 ──
+  ttsStart: () => ipcRenderer.invoke('tts:start'),
+  ttsPause: () => ipcRenderer.invoke('tts:pause'),
+  ttsStop: () => ipcRenderer.invoke('tts:stop'),
+  ttsSetOptions: (opts) => ipcRenderer.invoke('tts:set-options', opts),
+  ttsGetOptions: () => ipcRenderer.invoke('tts:get-options'),
+
+  onTtsState: (callback) => {
+    if (typeof callback !== 'function') return () => {};
+    const listener = (_event, data) => callback(data);
+    ipcRenderer.on('tts:state', listener);
+    return () => ipcRenderer.removeListener('tts:state', listener);
+  },
+  onTtsBlockState: (callback) => {
+    if (typeof callback !== 'function') return () => {};
+    const listener = (_event, data) => callback(data);
+    ipcRenderer.on('tts:block-state', listener);
+    return () => ipcRenderer.removeListener('tts:block-state', listener);
+  },
+  onTtsVoices: (callback) => {
+    if (typeof callback !== 'function') return () => {};
+    const listener = (_event, voices) => callback(voices);
+    ipcRenderer.on('tts:voices', listener);
+    return () => ipcRenderer.removeListener('tts:voices', listener);
   }
 });

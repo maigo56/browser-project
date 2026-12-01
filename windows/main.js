@@ -89,6 +89,8 @@ let tabs = [];
 let activeTabId = null;
 let nextTabId = 1;
 let currentUiHeight = TOP_UI_HEIGHT;
+let ttsOptions = { voiceName: '', rate: 1, blockSize: 80, scrollRatio: 0.35 };
+let ttsVoices = [];
 
 function createWindow() {
   mainWindow = new BrowserWindow({
@@ -185,9 +187,10 @@ function createTab(url) {
   const id = nextTabId++;
   const view = new WebContentsView({
     webPreferences: {
+      preload: path.join(__dirname, 'web-preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: true
+      sandbox: false
     }
   });
 
@@ -222,6 +225,7 @@ function createTab(url) {
   });
   view.webContents.on('did-stop-loading', () => {
     if (id === activeTabId) { notifyProgress('done', id); notifyNavState(); }
+    try { view.webContents.send('tts:set-options', ttsOptions); } catch (e) {}
   });
 
   const target = url && url.trim() ? url : 'about:blank';
@@ -235,7 +239,10 @@ function switchTab(id) {
   if (!mainWindow) return;
   if (activeTabId !== null) {
     const prev = tabs.find(t => t.id === activeTabId);
-    if (prev && prev.view) prev.view.setVisible(false);
+    if (prev && prev.view) {
+      prev.view.setVisible(false);
+      try { prev.view.webContents.send('tts:pause'); } catch (e) {}
+    }
   }
   const tab = tabs.find(t => t.id === id);
   if (!tab) return;
@@ -319,6 +326,68 @@ ipcMain.handle('app:remove-bookmark', (e, idx) => {
   const list = readBookmarks();
   if (idx >= 0 && idx < list.length) { list.splice(idx, 1); writeBookmarks(list); }
   return list;
+});
+
+// ── IPC：TTS 朗读控制 ──
+// UI 层调用控制指令，主进程转给当前标签的 webContents；
+// 标签的 web-preload.js 执行实际朗读，状态回传给主进程再转 UI。
+function getActiveWebContents() {
+  const tab = tabs.find(t => t.id === activeTabId);
+  return tab ? tab.view.webContents : null;
+}
+
+function findTabByWebContents(wc) {
+  return tabs.find(t => t.view.webContents === wc);
+}
+
+ipcMain.handle('tts:start', () => {
+  const wc = getActiveWebContents();
+  if (wc) wc.send('tts:start');
+});
+ipcMain.handle('tts:pause', () => {
+  const wc = getActiveWebContents();
+  if (wc) wc.send('tts:pause');
+});
+ipcMain.handle('tts:stop', () => {
+  const wc = getActiveWebContents();
+  if (wc) wc.send('tts:stop');
+});
+ipcMain.handle('tts:set-options', (e, opts) => {
+  if (!opts || typeof opts !== 'object') return;
+  if (typeof opts.voiceName === 'string') ttsOptions.voiceName = opts.voiceName;
+  if (opts.rate !== undefined) ttsOptions.rate = Math.max(0.5, Math.min(2, parseFloat(opts.rate) || 1));
+  if (opts.blockSize !== undefined) ttsOptions.blockSize = Math.max(20, Math.min(500, parseInt(opts.blockSize) || 80));
+  if (opts.scrollRatio !== undefined) ttsOptions.scrollRatio = Math.max(0, Math.min(1, parseFloat(opts.scrollRatio) || 0.35));
+  for (const t of tabs) {
+    try { t.view.webContents.send('tts:set-options', ttsOptions); } catch (err) {}
+  }
+});
+ipcMain.handle('tts:get-options', () => ({
+  voiceName: ttsOptions.voiceName,
+  rate: ttsOptions.rate,
+  blockSize: ttsOptions.blockSize,
+  scrollRatio: ttsOptions.scrollRatio,
+  voices: ttsVoices
+}));
+
+ipcMain.on('tts:voices', (event, voices) => {
+  if (!Array.isArray(voices)) return;
+  ttsVoices = voices;
+  sendToUi('tts:voices', voices);
+});
+ipcMain.on('tts:state', (event, data) => {
+  const tab = findTabByWebContents(event.sender);
+  if (tab && tab.id === activeTabId) sendToUi('tts:state', data);
+});
+ipcMain.on('tts:block-state', (event, data) => {
+  const tab = findTabByWebContents(event.sender);
+  if (tab && tab.id === activeTabId) sendToUi('tts:block-state', data);
+});
+ipcMain.on('tts:ready', (event) => {
+  const tab = findTabByWebContents(event.sender);
+  if (tab) {
+    try { tab.view.webContents.send('tts:set-options', ttsOptions); } catch (e) {}
+  }
 });
 
 app.whenReady().then(() => {
