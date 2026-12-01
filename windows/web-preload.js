@@ -221,13 +221,23 @@ function sendVoices() {
   try {
     const voices = window.speechSynthesis.getVoices();
     ipcRenderer.send('tts:voices', voices.map(v => ({ name: v.name, lang: v.lang, local: v.localService })));
-  } catch (e) {}
+    return voices.length;
+  } catch (e) {
+    return 0;
+  }
+}
+
+function pollVoices(remaining) {
+  if (!window.speechSynthesis) return;
+  const n = sendVoices();
+  if (n > 0) return;
+  if (remaining <= 0) return;
+  setTimeout(() => pollVoices(remaining - 1), 500);
 }
 
 if (window.speechSynthesis) {
   window.speechSynthesis.onvoiceschanged = sendVoices;
-  setTimeout(sendVoices, 300);
-  setTimeout(sendVoices, 1500);
+  pollVoices(12);
 }
 
 ipcRenderer.on('tts:start', () => {
