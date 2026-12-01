@@ -6,9 +6,9 @@
 <title>便携浏览器</title>
 <style>
   * { box-sizing: border-box; }
-  html, body { margin: 0; padding: 0; height: 100%; font-family: 'Microsoft YaHei', 'PingFang SC', sans-serif; background: #f5f6f7; color: #222; overflow: hidden; }
+  html, body { margin: 0; padding: 0; height: 100%; font-family: 'Microsoft YaHei', 'PingFang SC', sans-serif; background: transparent; color: #222; overflow: hidden; }
 
-  /* 顶部 UI 区：严格 80px = tabbar(40) + addressbar(40) */
+  /* 顶栏：严格 80px = tabbar(40) + addressbar(40)，必须与 main.js 的 TOP_UI_HEIGHT 一致 */
   #topbar { height: 80px; display: flex; flex-direction: column; background: #e9ebee; user-select: none; }
 
   /* ── 第 1 行：标签栏 40px ── */
@@ -27,7 +27,7 @@
   #win-controls #win-close:hover { background: #e81123; color: #fff; }
 
   /* ── 第 2 行：地址栏 40px ── */
-  #addressbar { height: 40px; display: flex; align-items: center; padding: 4px 8px; gap: 4px; background: #f5f6f7; border-bottom: 1px solid #d5d8dc; -webkit-app-region: no-drag; }
+  #addressbar { position: relative; height: 40px; display: flex; align-items: center; padding: 4px 8px; gap: 4px; background: #f5f6f7; border-bottom: 1px solid #d5d8dc; -webkit-app-region: no-drag; }
   #addressbar .icon-btn { width: 32px; height: 32px; border: none; background: transparent; font-size: 15px; color: #555; cursor: pointer; border-radius: 4px; }
   #addressbar .icon-btn:hover { background: #e0e3e7; }
   #addressbar .icon-btn:disabled { color: #bbb; cursor: default; }
@@ -35,7 +35,44 @@
   #addr-input { flex: 1; height: 32px; padding: 0 12px; border: 1px solid #d5d8dc; border-radius: 16px; font-size: 13px; background: #fff; outline: none; }
   #addr-input:focus { border-color: #4a90e2; }
 
-  /* 下方网页区由 WebContentsView 覆盖，HTML 层不渲染任何东西 */
+  /* ── 进度条：地址栏底边 2px ── */
+  #progress-bar { position: absolute; left: 0; bottom: 0; height: 2px; width: 0; background: #4a90e2; opacity: 0; pointer-events: none; transition: opacity 0.3s ease; }
+  #progress-bar.loading { opacity: 1; animation: progress-slide 1.4s ease-in-out infinite; }
+  #progress-bar.done { opacity: 1; left: 0; width: 100%; animation: none; transition: width 0.2s ease, opacity 0.4s ease; }
+  @keyframes progress-slide {
+    0%   { left: -30%; width: 30%; }
+    50%  { left: 40%;  width: 40%; }
+    100% { left: 100%; width: 30%; }
+  }
+
+  /* ── 弹层区：默认隐藏，由 app.js 打开时显示并调用 setUiHeight ── */
+  #panel-layer { position: absolute; top: 80px; left: 0; right: 0; bottom: 0; display: flex; align-items: flex-start; justify-content: center; padding: 24px 0; background: rgba(0,0,0,0.18); }
+  #panel-layer.hidden { display: none; }
+
+  .panel { width: 560px; max-width: calc(100vw - 32px); max-height: calc(100vh - 140px); background: #fff; border-radius: 10px; box-shadow: 0 8px 32px rgba(0,0,0,0.2); display: flex; flex-direction: column; overflow: hidden; }
+  .panel.hidden { display: none; }
+  .panel-header { height: 48px; display: flex; align-items: center; justify-content: space-between; padding: 0 16px; border-bottom: 1px solid #eee; font-size: 14px; font-weight: bold; color: #333; }
+  .panel-close { cursor: pointer; color: #888; width: 28px; height: 28px; line-height: 28px; text-align: center; border-radius: 4px; }
+  .panel-close:hover { background: #f0f0f0; color: #333; }
+  .panel-body { flex: 1; overflow: auto; padding: 8px 0; }
+
+  /* 收藏列表 */
+  .bm-item { display: flex; align-items: center; padding: 10px 16px; gap: 8px; cursor: pointer; border-bottom: 1px solid #f5f5f5; }
+  .bm-item:hover { background: #f5f6f7; }
+  .bm-item .bm-title { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 13px; color: #222; }
+  .bm-item .bm-url { font-size: 11px; color: #999; margin-top: 2px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .bm-item .bm-main { flex: 1; min-width: 0; }
+  .bm-item .bm-del { color: #aaa; padding: 4px 8px; cursor: pointer; border-radius: 4px; }
+  .bm-item .bm-del:hover { background: #f0f0f0; color: #d33; }
+  .bm-empty { padding: 32px 16px; text-align: center; color: #999; font-size: 13px; }
+
+  /* 设置面板 */
+  .field { display: flex; align-items: center; padding: 10px 16px; gap: 12px; }
+  .field label { width: 140px; font-size: 13px; color: #555; flex-shrink: 0; }
+  .field select, .field input[type="number"] { flex: 1; height: 30px; padding: 0 8px; border: 1px solid #d5d8dc; border-radius: 4px; font-size: 13px; background: #fff; outline: none; }
+  .field input[type="range"] { flex: 1; }
+  .field .val { width: 48px; text-align: right; font-size: 12px; color: #666; }
+  .hint { padding: 8px 16px 16px; margin: 0; font-size: 12px; color: #999; line-height: 1.5; }
 </style>
 </head>
 <body>
@@ -57,10 +94,49 @@
       <button class="icon-btn" id="btn-tts" title="朗读">🔊</button>
       <button class="icon-btn" id="btn-bookmark" title="收藏">★</button>
       <button class="icon-btn" id="btn-download" title="下载">↓</button>
-      <button class="icon-btn" id="btn-menu" title="菜单">≡</button>
+      <button class="icon-btn" id="btn-menu" title="设置">≡</button>
+      <div id="progress-bar"></div>
     </div>
   </div>
-  <!-- 下方区域由 WebContentsView 接管；HTML 层的 body 剩余空间透明，不需要元素 -->
+
+  <div id="panel-layer" class="hidden">
+    <div id="bookmark-panel" class="panel hidden">
+      <div class="panel-header">
+        <span>收藏</span>
+        <span class="panel-close" data-close="bookmark">✕</span>
+      </div>
+      <div id="bookmark-list" class="panel-body"></div>
+    </div>
+
+    <div id="settings-panel" class="panel hidden">
+      <div class="panel-header">
+        <span>设置</span>
+        <span class="panel-close" data-close="settings">✕</span>
+      </div>
+      <div class="panel-body">
+        <div class="field">
+          <label>朗读引擎</label>
+          <select id="set-tts-engine"><option value="">（系统默认）</option></select>
+        </div>
+        <div class="field">
+          <label>语速</label>
+          <input type="range" id="set-tts-rate" min="0.5" max="2" step="0.1" value="1" />
+          <span class="val" id="set-tts-rate-val">1.0</span>
+        </div>
+        <div class="field">
+          <label>段落最大字符数</label>
+          <input type="number" id="set-tts-block-size" min="20" max="500" step="10" value="80" />
+        </div>
+        <div class="field">
+          <label>滚动偏移比例</label>
+          <input type="range" id="set-tts-scroll-ratio" min="0" max="1" step="0.05" value="0.35" />
+          <span class="val" id="set-tts-scroll-ratio-val">0.35</span>
+        </div>
+        <p class="hint">朗读引擎、语速、段落字数、滚动偏移将在 TTS 批次接入后生效。当前仅展示骨架。</p>
+      </div>
+    </div>
+  </div>
+
   <script src="app.js"></script>
 </body>
 </html>

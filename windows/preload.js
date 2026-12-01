@@ -1,7 +1,5 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
-// 暴露给页面（shared/ui 里的 app.js）的壳能力。
-// TTS 引擎 / 浮窗相关接口在后续批次补 main 进程 handler。
 contextBridge.exposeInMainWorld('browserShell', {
   platform: 'win',
 
@@ -9,6 +7,12 @@ contextBridge.exposeInMainWorld('browserShell', {
   minimize: () => ipcRenderer.send('win:minimize'),
   toggleMaximize: () => ipcRenderer.send('win:toggle-maximize'),
   close: () => ipcRenderer.send('win:close'),
+
+  // ── UI 高度（弹层覆盖网页区用） ──
+  // UI 层是个独立视图；调用 setUiHeight(h) 让它临时增高到 h 像素，
+  // 传 80 可恢复只显示顶栏。弹层关闭时应调用 setUiHeight(80)。
+  setUiHeight: (h) => ipcRenderer.invoke('ui:set-height', h),
+  getUiHeight: () => ipcRenderer.invoke('ui:get-height'),
 
   // ── 标签管理 ──
   createTab: (url) => ipcRenderer.invoke('tab:create', url || ''),
@@ -40,6 +44,13 @@ contextBridge.exposeInMainWorld('browserShell', {
     const listener = (_event, state) => callback(state);
     ipcRenderer.on('tab:nav-state', listener);
     return () => ipcRenderer.removeListener('tab:nav-state', listener);
+  },
+
+  onProgress: (callback) => {
+    if (typeof callback !== 'function') return () => {};
+    const listener = (_event, info) => callback(info);
+    ipcRenderer.on('tab:progress', listener);
+    return () => ipcRenderer.removeListener('tab:progress', listener);
   },
 
   onDownloadDone: (callback) => {

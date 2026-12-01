@@ -2,10 +2,10 @@ const { app, BrowserWindow, WebContentsView, ipcMain, dialog, session } = requir
 const path = require('path');
 const fs = require('fs');
 
-// ── 便携模式：所有数据落在程序目录 ──
-// electron-builder 的 portable target 运行时会解压到 %TEMP% 里启动，
-// 此时 process.execPath 指向临时目录，不是用户双击的那个 exe。
-// 真正的便携根目录在 PORTABLE_EXECUTABLE_DIR 环境变量里。
+// ── 便携模式：所有运行期数据落在程序目录 ──
+// 注意：electron-builder portable target 会把 exe 解压到 %TEMP% 再启动，
+// 这是 portable 的固有机机制，不可更改；好在退出时该目录会被自动清理。
+// 我们能做的是把 userData/sessionData/logs/downloads/temp/crashDumps/cache 全部重定向。
 function resolvePortableRoot() {
   if (!app.isPackaged) {
     return path.join(__dirname, '..');
@@ -31,6 +31,8 @@ function isDirWritable(dir) {
 const portableRoot = resolvePortableRoot();
 const userDataDir = path.join(portableRoot, 'AppData');
 const downloadsDir = path.join(portableRoot, 'Downloads');
+const tempDir = path.join(portableRoot, 'Temp');
+const crashDumpsDir = path.join(portableRoot, 'CrashDumps');
 
 let portableWriteFail = false;
 if (app.isPackaged && !isDirWritable(portableRoot)) {
@@ -39,6 +41,8 @@ if (app.isPackaged && !isDirWritable(portableRoot)) {
   try {
     fs.mkdirSync(userDataDir, { recursive: true });
     fs.mkdirSync(downloadsDir, { recursive: true });
+    fs.mkdirSync(tempDir, { recursive: true });
+    fs.mkdirSync(crashDumpsDir, { recursive: true });
   } catch (e) {
     portableWriteFail = true;
   }
@@ -49,6 +53,12 @@ if (!portableWriteFail) {
   app.setPath('sessionData', userDataDir);
   app.setPath('logs', path.join(userDataDir, 'logs'));
   app.setPath('downloads', downloadsDir);
+  app.setPath('temp', tempDir);
+  app.setPath('crashDumps', crashDumpsDir);
+  process.env.TMP = tempDir;
+  process.env.TEMP = tempDir;
+  process.env.TMPDIR = tempDir;
+  app.commandLine.appendSwitch('disk-cache-dir', path.join(userDataDir, 'Cache'));
 }
 
 function resolveUiPath() {
@@ -59,31 +69,26 @@ function resolveUiPath() {
 
 // ── 收藏持久化 ──
 const bookmarksPath = path.join(userDataDir, 'bookmarks.json');
-
 function readBookmarks() {
-  try {
-    return JSON.parse(fs.readFileSync(bookmarksPath, 'utf8'));
-  } catch (e) {
-    return [];
-  }
+  try { return JSON.parse(fs.readFileSync(bookmarksPath, 'utf8')); } catch (e) { return []; }
 }
-
 function writeBookmarks(list) {
-  try {
-    fs.writeFileSync(bookmarksPath, JSON.stringify(list, null, 2), 'utf8');
-    return true;
-  } catch (e) {
-    return false;
-  }
+  try { fs.writeFileSync(bookmarksPath, JSON.stringify(list, null, 2), 'utf8'); return true; } catch (e) { return false; }
 }
 
-// ── 窗口与多标签 ──
-const TAB_BAR_HEIGHT = 80;
+// ── 窗口与视图 ──
+// 架构：主窗口 webContents 不加载内容，全部由两个 WebContentsView 承载：
+//   webView (每个标签一个)：y = TOP_UI_HEIGHT 到底部，承载网页
+//   uiView (全局唯一)：y = 0 到 currentUiHeight，承载浏览器 UI + 弹层
+// uiView 始终添加在最后，保证在最上层，弹层可以盖住网页。
+const TOP_UI_HEIGHT = 80;
 
 let mainWindow = null;
+let uiView = null;
 let tabs = [];
 let activeTabId = null;
 let nextTabId = 1;
+let currentUiHeight = TOP_UI_HEIGHT;
 
 function createWindow() {
   mainWindow = new BrowserWindow({
@@ -92,7 +97,10 @@ function createWindow() {
     minWidth: 800,
     minHeight: 600,
     titleBarStyle: 'hidden',
-    backgroundColor: '#f5f6f7',
+    backgroundColor: '#f5f6f7'
+  });
+
+  uiView = new WebContentsView({
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -100,26 +108,48 @@ function createWindow() {
       sandbox: false
     }
   });
+  uiView.webContents.loadFile(resolveUiPath());
+  mainWindow.contentView.addChildView(uiView);
 
-  mainWindow.loadFile(resolveUiPath());
-
-  mainWindow.on('resize', () => layoutActiveView());
-  mainWindow.on('maximize', () => layoutActiveView());
-  mainWindow.on('unmaximize', () => layoutActiveView());
+  mainWindow.on('resize', () => layoutViews());
+  mainWindow.on('maximize', () => layoutViews());
+  mainWindow.on('unmaximize', () => layoutViews());
 
   mainWindow.on('closed', () => {
     mainWindow = null;
+    uiView = null;
     tabs = [];
     activeTabId = null;
   });
+
+  uiView.webContents.on('did-finish-load', () => {
+    if (tabs.length === 0) createTab('');
+  });
 }
 
-function layoutActiveView() {
-  if (!mainWindow || activeTabId === null) return;
-  const tab = tabs.find(t => t.id === activeTabId);
-  if (!tab || !tab.view) return;
+function layoutViews() {
+  if (!mainWindow) return;
   const [w, h] = mainWindow.getContentSize();
-  tab.view.setBounds({ x: 0, y: TAB_BAR_HEIGHT, width: w, height: Math.max(0, h - TAB_BAR_HEIGHT) });
+
+  const tab = tabs.find(t => t.id === activeTabId);
+  if (tab && tab.view) {
+    tab.view.setBounds({ x: 0, y: TOP_UI_HEIGHT, width: w, height: Math.max(0, h - TOP_UI_HEIGHT) });
+  }
+
+  if (uiView) {
+    uiView.setBounds({ x: 0, y: 0, width: w, height: Math.min(currentUiHeight, h) });
+  }
+}
+
+function setUiHeight(h) {
+  currentUiHeight = Math.max(TOP_UI_HEIGHT, Math.min(h, 2000));
+  layoutViews();
+  return currentUiHeight;
+}
+
+function sendToUi(channel, payload) {
+  if (!uiView || uiView.webContents.isDestroyed()) return;
+  try { uiView.webContents.send(channel, payload); } catch (e) {}
 }
 
 function tabSnapshot(t) {
@@ -127,32 +157,25 @@ function tabSnapshot(t) {
 }
 
 function notifyTabs() {
-  if (!mainWindow || mainWindow.isDestroyed()) return;
-  if (mainWindow.webContents.isDestroyed()) return;
-  const list = tabs.map(tabSnapshot);
-  try {
-    mainWindow.webContents.send('tabs:updated', list);
-  } catch (e) {}
+  sendToUi('tabs:updated', tabs.map(tabSnapshot));
 }
 
 function notifyNavState() {
-  if (!mainWindow || mainWindow.isDestroyed()) return;
-  if (mainWindow.webContents.isDestroyed()) return;
   const tab = tabs.find(t => t.id === activeTabId);
   if (!tab) {
-    try {
-      mainWindow.webContents.send('tab:nav-state', { canGoBack: false, canGoForward: false, loading: false });
-    } catch (e) {}
+    sendToUi('tab:nav-state', { canGoBack: false, canGoForward: false, loading: false });
     return;
   }
   const wc = tab.view.webContents;
-  try {
-    mainWindow.webContents.send('tab:nav-state', {
-      canGoBack: wc.canGoBack(),
-      canGoForward: wc.canGoForward(),
-      loading: wc.isLoading()
-    });
-  } catch (e) {}
+  sendToUi('tab:nav-state', {
+    canGoBack: wc.canGoBack(),
+    canGoForward: wc.canGoForward(),
+    loading: wc.isLoading()
+  });
+}
+
+function notifyProgress(state, tabId) {
+  sendToUi('tab:progress', { state, tabId });
 }
 
 function createTab(url) {
@@ -164,7 +187,15 @@ function createTab(url) {
       sandbox: true
     }
   });
-  mainWindow.contentView.addChildView(view);
+
+  // 保证 uiView 在最上层：先移除 uiView，添加新 web view，再重新添加 uiView
+  if (uiView && mainWindow) {
+    try { mainWindow.contentView.removeChildView(uiView); } catch (e) {}
+    mainWindow.contentView.addChildView(view);
+    mainWindow.contentView.addChildView(uiView);
+  } else {
+    mainWindow.contentView.addChildView(view);
+  }
 
   const tab = { id, view, title: '新标签页', url: url || '' };
   tabs.push(tab);
@@ -184,10 +215,10 @@ function createTab(url) {
     if (id === activeTabId) notifyNavState();
   });
   view.webContents.on('did-start-loading', () => {
-    if (id === activeTabId) notifyNavState();
+    if (id === activeTabId) { notifyProgress('loading', id); notifyNavState(); }
   });
   view.webContents.on('did-stop-loading', () => {
-    if (id === activeTabId) notifyNavState();
+    if (id === activeTabId) { notifyProgress('done', id); notifyNavState(); }
   });
 
   const target = url && url.trim() ? url : 'about:blank';
@@ -207,7 +238,7 @@ function switchTab(id) {
   if (!tab) return;
   activeTabId = id;
   tab.view.setVisible(true);
-  layoutActiveView();
+  layoutViews();
   notifyTabs();
   notifyNavState();
 }
@@ -245,30 +276,30 @@ ipcMain.on('win:toggle-maximize', () => {
 });
 ipcMain.on('win:close', () => { if (mainWindow) mainWindow.close(); });
 
-// ── IPC：标签管理 ──
+// ── IPC：UI 高度（弹层用） ──
+ipcMain.handle('ui:set-height', (e, h) => setUiHeight(h));
+ipcMain.handle('ui:get-height', () => currentUiHeight);
+
+// ── IPC：标签 ──
 ipcMain.handle('tab:create', (e, url) => createTab(url));
 ipcMain.handle('tab:switch', (e, id) => switchTab(id));
 ipcMain.handle('tab:close', (e, id) => closeTab(id));
 ipcMain.handle('tab:navigate', (e, url) => {
-  if (activeTabId === null) return;
   const tab = tabs.find(t => t.id === activeTabId);
   if (tab) tab.view.webContents.loadURL(url).catch(() => {});
 });
 ipcMain.handle('tab:get-list', () => tabs.map(tabSnapshot));
 
-// ── IPC：导航控制 ──
+// ── IPC：导航 ──
 ipcMain.handle('tab:go-back', () => {
-  if (activeTabId === null) return;
   const tab = tabs.find(t => t.id === activeTabId);
   if (tab && tab.view.webContents.canGoBack()) tab.view.webContents.goBack();
 });
 ipcMain.handle('tab:go-forward', () => {
-  if (activeTabId === null) return;
   const tab = tabs.find(t => t.id === activeTabId);
   if (tab && tab.view.webContents.canGoForward()) tab.view.webContents.goForward();
 });
 ipcMain.handle('tab:reload', () => {
-  if (activeTabId === null) return;
   const tab = tabs.find(t => t.id === activeTabId);
   if (tab) tab.view.webContents.reload();
 });
@@ -283,10 +314,7 @@ ipcMain.handle('app:add-bookmark', (e, bm) => {
 });
 ipcMain.handle('app:remove-bookmark', (e, idx) => {
   const list = readBookmarks();
-  if (idx >= 0 && idx < list.length) {
-    list.splice(idx, 1);
-    writeBookmarks(list);
-  }
+  if (idx >= 0 && idx < list.length) { list.splice(idx, 1); writeBookmarks(list); }
   return list;
 });
 
@@ -300,7 +328,6 @@ app.whenReady().then(() => {
     });
   }
 
-  // 下载处理：静默保存到 Downloads 目录，同名自动加序号
   session.defaultSession.on('will-download', (event, item) => {
     const filename = item.getFilename() || 'download';
     let target = path.join(downloadsDir, filename);
@@ -313,19 +340,11 @@ app.whenReady().then(() => {
     }
     item.setSavePath(target);
     item.once('done', (e, state) => {
-      if (mainWindow && !mainWindow.isDestroyed()) {
-        try {
-          mainWindow.webContents.send('download:done', { state, path: target, filename });
-        } catch (err) {}
-      }
+      sendToUi('download:done', { state, path: target, filename });
     });
   });
 
   createWindow();
-
-  mainWindow.webContents.on('did-finish-load', () => {
-    if (tabs.length === 0) createTab('');
-  });
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
