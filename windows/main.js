@@ -109,6 +109,9 @@ function createWindow() {
     }
   });
   uiView.webContents.loadFile(resolveUiPath());
+  if (typeof uiView.setBackgroundColor === 'function') {
+    uiView.setBackgroundColor('#00000000');
+  }
   mainWindow.contentView.addChildView(uiView);
 
   mainWindow.on('resize', () => layoutViews());
