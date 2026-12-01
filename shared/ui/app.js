@@ -21,10 +21,6 @@
   const winMax = $('win-max');
   const winClose = $('win-close');
   const progressBar = $('progress-bar');
-  const ttsBar = $('tts-bar');
-  const ttsStatusText = $('tts-status-text');
-  const ttsPauseBtn = $('tts-pause-btn');
-  const ttsStopBtn = $('tts-stop-btn');
   const panelLayer = $('panel-layer');
   const bookmarkPanel = $('bookmark-panel');
   const bookmarkList = $('bookmark-list');
@@ -37,20 +33,15 @@
   const setTtsScrollRatioVal = $('set-tts-scroll-ratio-val');
 
   const BASE_UI_HEIGHT = 80;
-  const TTS_BAR_HEIGHT = 28;
 
   let lastTabs = [];
   let panelOpen = null;
   let ttsState = 'idle';
-  let ttsIndex = 0;
-  let ttsTotal = 0;
-  let ttsActive = false;
 
   function syncUiHeight() {
-    let h = BASE_UI_HEIGHT + (ttsActive ? TTS_BAR_HEIGHT : 0);
-    if (panelOpen !== null) h = 2000;
+    const h = panelOpen !== null ? 2000 : BASE_UI_HEIGHT;
     shell.setUiHeight(h).catch(() => {});
-    panelLayer.style.top = (BASE_UI_HEIGHT + (ttsActive ? TTS_BAR_HEIGHT : 0)) + 'px';
+    panelLayer.style.top = BASE_UI_HEIGHT + 'px';
   }
 
   // ── 窗口控制 ──
@@ -67,9 +58,7 @@
     if (prevActive && nextActive && prevActive.id !== nextActive.id) {
       if (ttsState !== 'idle') {
         ttsState = 'idle';
-        ttsIndex = 0;
-        ttsTotal = 0;
-        updateTtsBar();
+        updateTtsButton();
       }
     }
 
@@ -277,30 +266,18 @@
 
   btnMenu.addEventListener('click', () => openPanel('settings'));
 
-  // ── TTS ──
-  function updateTtsBar() {
-    if (ttsState === 'idle') {
-      ttsActive = false;
-      ttsBar.classList.remove('active');
+  // ── TTS 按钮（三态图标，状态条由底部独立视图承载）──
+  function updateTtsButton() {
+    if (ttsState === 'reading') {
+      btnTts.textContent = '⏸';
+      btnTts.title = '暂停朗读';
+    } else if (ttsState === 'paused') {
+      btnTts.textContent = '▶';
+      btnTts.title = '继续朗读';
+    } else {
       btnTts.textContent = '🔊';
       btnTts.title = '朗读';
-    } else {
-      ttsActive = true;
-      ttsBar.classList.add('active');
-      const pos = ttsIndex + 1;
-      if (ttsState === 'reading') {
-        ttsStatusText.textContent = '朗读中 ' + pos + '/' + ttsTotal;
-        ttsPauseBtn.textContent = '暂停';
-        btnTts.textContent = '⏸';
-        btnTts.title = '暂停朗读';
-      } else if (ttsState === 'paused') {
-        ttsStatusText.textContent = '已暂停 ' + pos + '/' + ttsTotal;
-        ttsPauseBtn.textContent = '继续';
-        btnTts.textContent = '▶';
-        btnTts.title = '继续朗读';
-      }
     }
-    syncUiHeight();
   }
 
   shell.onTtsState((data) => {
@@ -310,16 +287,7 @@
       return;
     }
     ttsState = data.state || 'idle';
-    ttsIndex = data.index || 0;
-    ttsTotal = data.total || 0;
-    updateTtsBar();
-  });
-
-  shell.onTtsBlockState((data) => {
-    if (!data) return;
-    ttsIndex = data.index || 0;
-    ttsTotal = data.total || 0;
-    if (ttsState === 'reading' || ttsState === 'paused') updateTtsBar();
+    updateTtsButton();
   });
 
   btnTts.addEventListener('click', async () => {
@@ -328,17 +296,6 @@
       else if (ttsState === 'reading') await shell.ttsPause();
       else if (ttsState === 'paused') await shell.ttsStart();
     } catch (err) {}
-  });
-
-  ttsPauseBtn.addEventListener('click', async () => {
-    try {
-      if (ttsState === 'reading') await shell.ttsPause();
-      else if (ttsState === 'paused') await shell.ttsStart();
-    } catch (err) {}
-  });
-
-  ttsStopBtn.addEventListener('click', async () => {
-    try { await shell.ttsStop(); } catch (err) {}
   });
 
   // ── 语音列表与设置 ──
