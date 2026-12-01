@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>朗读状态</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; height: 100%; background: #e8f1fb; font-family: 'Microsoft YaHei', 'PingFang SC', sans-serif; overflow: hidden; }
+  body { display: flex; align-items: center; justify-content: center; gap: 10px; font-size: 12px; color: #2b5d8a; user-select: none; }
+  .tts-status { font-weight: 500; white-space: nowrap; }
+  .tts-btn { cursor: pointer; padding: 2px 12px; border-radius: 4px; border: 1px solid #b0cfe8; background: #fff; color: #2b5d8a; font-size: 12px; line-height: 1.4; }
+  .tts-btn:hover { background: #d8e9fa; }
+  .tts-btn.icon { padding: 2px 8px; font-size: 14px; }
+</style>
+</head>
+<body>
+  <span class="tts-status" id="status-text">朗读中 0/0</span>
+  <button class="tts-btn" id="pause-btn">暂停</button>
+  <button class="tts-btn icon" id="scroll-btn" title="返回当前朗读位置">⌖</button>
+  <button class="tts-btn" id="stop-btn">停止</button>
+  <script>
+    (function () {
+      const shell = window.browserShell;
+      if (!shell) return;
+
+      const statusText = document.getElementById('status-text');
+      const pauseBtn = document.getElementById('pause-btn');
+      const scrollBtn = document.getElementById('scroll-btn');
+      const stopBtn = document.getElementById('stop-btn');
+
+      let state = 'idle';
+      let index = 0;
+      let total = 0;
+
+      function render() {
+        const pos = index + 1;
+        if (state === 'reading') {
+          statusText.textContent = '朗读中 ' + pos + '/' + total;
+          pauseBtn.textContent = '暂停';
+        } else if (state === 'paused') {
+          statusText.textContent = '已暂停 ' + pos + '/' + total;
+          pauseBtn.textContent = '继续';
+        } else {
+          statusText.textContent = '朗读中 0/0';
+          pauseBtn.textContent = '暂停';
+        }
+      }
+
+      function apply(data) {
+        if (!data) return;
+        state = data.state || 'idle';
+        index = data.index || 0;
+        total = data.total || 0;
+        render();
+      }
+
+      shell.onTtsState(apply);
+      shell.onTtsBlockState((data) => {
+        if (!data) return;
+        index = data.index || 0;
+        total = data.total || 0;
+        render();
+      });
+
+      pauseBtn.addEventListener('click', () => {
+        if (state === 'reading') shell.ttsPause();
+        else if (state === 'paused') shell.ttsStart();
+      });
+      stopBtn.addEventListener('click', () => shell.ttsStop());
+      scrollBtn.addEventListener('click', () => shell.ttsScrollToCurrent());
+
+      render();
+    })();
+  </script>
+</body>
+</html>
