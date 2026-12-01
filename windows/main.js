@@ -91,6 +91,9 @@ let nextTabId = 1;
 let currentUiHeight = TOP_UI_HEIGHT;
 let ttsOptions = { voiceName: '', rate: 1, blockSize: 80, scrollRatio: 0.35 };
 let ttsVoices = [];
+let ttsBarView = null;
+let ttsBarHeight = 0;
+const TTS_BAR_FULL_HEIGHT = 28;
 
 function createWindow() {
   mainWindow = new BrowserWindow({
@@ -116,6 +119,22 @@ function createWindow() {
   }
   mainWindow.contentView.addChildView(uiView);
 
+  // 底部朗读状态条：独立于 UI 层，只在朗读激活时出现
+  ttsBarView = new WebContentsView({
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false
+    }
+  });
+  ttsBarView.webContents.loadFile(path.join(path.dirname(resolveUiPath()), 'tts-bar.html'));
+  if (typeof ttsBarView.setBackgroundColor === 'function') {
+    ttsBarView.setBackgroundColor('#e8f1fb');
+  }
+  ttsBarView.setVisible(false);
+  mainWindow.contentView.addChildView(ttsBarView);
+
   mainWindow.on('resize', () => layoutViews());
   mainWindow.on('maximize', () => layoutViews());
   mainWindow.on('unmaximize', () => layoutViews());
@@ -135,14 +154,26 @@ function createWindow() {
 function layoutViews() {
   if (!mainWindow) return;
   const [w, h] = mainWindow.getContentSize();
+  const barH = ttsBarHeight;
+  const webBottom = Math.max(TOP_UI_HEIGHT, h - barH);
 
   const tab = tabs.find(t => t.id === activeTabId);
   if (tab && tab.view) {
-    tab.view.setBounds({ x: 0, y: TOP_UI_HEIGHT, width: w, height: Math.max(0, h - TOP_UI_HEIGHT) });
+    tab.view.setBounds({ x: 0, y: TOP_UI_HEIGHT, width: w, height: Math.max(0, webBottom - TOP_UI_HEIGHT) });
   }
 
   if (uiView) {
     uiView.setBounds({ x: 0, y: 0, width: w, height: Math.min(currentUiHeight, h) });
+  }
+
+  if (ttsBarView) {
+    if (barH > 0) {
+      ttsBarView.setVisible(true);
+      ttsBarView.setBounds({ x: 0, y: h - barH, width: w, height: barH });
+    } else {
+      ttsBarView.setVisible(false);
+      ttsBarView.setBounds({ x: 0, y: h, width: w, height: 0 });
+    }
   }
 }
 
@@ -150,6 +181,18 @@ function setUiHeight(h) {
   currentUiHeight = Math.max(TOP_UI_HEIGHT, Math.min(h, 2000));
   layoutViews();
   return currentUiHeight;
+}
+
+function setTtsBarHeight(h) {
+  const next = h > 0 ? TTS_BAR_FULL_HEIGHT : 0;
+  if (next === ttsBarHeight) return;
+  ttsBarHeight = next;
+  layoutViews();
+}
+
+function sendToTtsBar(channel, payload) {
+  if (!ttsBarView || ttsBarView.webContents.isDestroyed()) return;
+  try { ttsBarView.webContents.send(channel, payload); } catch (e) {}
 }
 
 function sendToUi(channel, payload) {
@@ -197,8 +240,10 @@ function createTab(url) {
   // 保证 uiView 在最上层：先移除 uiView，添加新 web view，再重新添加 uiView
   if (uiView && mainWindow) {
     try { mainWindow.contentView.removeChildView(uiView); } catch (e) {}
+    if (ttsBarView) { try { mainWindow.contentView.removeChildView(ttsBarView); } catch (e) {} }
     mainWindow.contentView.addChildView(view);
     mainWindow.contentView.addChildView(uiView);
+    if (ttsBarView) mainWindow.contentView.addChildView(ttsBarView);
   } else {
     mainWindow.contentView.addChildView(view);
   }
@@ -369,6 +414,10 @@ ipcMain.handle('tts:get-options', () => ({
   scrollRatio: ttsOptions.scrollRatio,
   voices: ttsVoices
 }));
+ipcMain.handle('tts:scroll-to-current', () => {
+  const wc = getActiveWebContents();
+  if (wc) wc.send('tts:scroll-to-current');
+});
 
 ipcMain.on('tts:voices', (event, voices) => {
   if (!Array.isArray(voices)) return;
@@ -377,11 +426,22 @@ ipcMain.on('tts:voices', (event, voices) => {
 });
 ipcMain.on('tts:state', (event, data) => {
   const tab = findTabByWebContents(event.sender);
-  if (tab && tab.id === activeTabId) sendToUi('tts:state', data);
+  if (tab && tab.id === activeTabId) {
+    sendToUi('tts:state', data);
+    sendToTtsBar('tts:state', data);
+    if (data && (data.state === 'reading' || data.state === 'paused')) {
+      setTtsBarHeight(TTS_BAR_FULL_HEIGHT);
+    } else {
+      setTtsBarHeight(0);
+    }
+  }
 });
 ipcMain.on('tts:block-state', (event, data) => {
   const tab = findTabByWebContents(event.sender);
-  if (tab && tab.id === activeTabId) sendToUi('tts:block-state', data);
+  if (tab && tab.id === activeTabId) {
+    sendToUi('tts:block-state', data);
+    sendToTtsBar('tts:block-state', data);
+  }
 });
 ipcMain.on('tts:ready', (event) => {
   const tab = findTabByWebContents(event.sender);
