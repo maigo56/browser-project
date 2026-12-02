@@ -170,8 +170,13 @@
     }
   });
 
+  shell.onDownloadBlocked((info) => {
+    const kind = info.kind === 'blob' ? 'blob' : 'data';
+    toast('该网页使用了 ' + kind + ' 下载方式，暂不支持；普通下载会存到程序目录 Downloads。', 4500);
+  });
+
   btnDownload.addEventListener('click', () => {
-    toast('普通下载会存到程序目录的 Downloads 文件夹；部分网页的 blob 下载暂不支持，后续迭代再加入。', 4000);
+    toast('点击网页中的下载链接即可；文件会保存到程序目录的 Downloads 文件夹。', 3000);
   });
 
   // ── 面板控制 ──
