@@ -251,6 +251,15 @@ function createTab(url) {
   const tab = { id, view, title: '新标签页', url: url || '' };
   tabs.push(tab);
 
+  // 把 target="_blank" 链接和 window.open 拦截为在当前窗口新建标签，
+  // 而不是弹出新窗口。action: 'deny' 阻止默认窗口创建。
+  view.webContents.setWindowOpenHandler(({ url }) => {
+    if (url && url !== 'about:blank') {
+      createTab(url);
+    }
+    return { action: 'deny' };
+  });
+
   view.webContents.on('page-title-updated', (e, title) => {
     tab.title = title;
     notifyTabs();
