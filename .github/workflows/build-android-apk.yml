@@ -7,6 +7,7 @@ on:
       - main
     paths:
       - 'android-native/**'
+      - 'shared/**'
       - '.github/workflows/build-android-apk.yml'
 
 permissions:
