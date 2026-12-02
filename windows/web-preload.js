@@ -217,6 +217,77 @@ window.addEventListener('scroll', () => {
   autoScrollLocked = true;
 }, { passive: true });
 
+// ── 双击朗读：从点击处所在的块开始读 ──
+function ensureBlocks() {
+  if (blocks.length > 0) return true;
+  blocks = buildAllBlocks();
+  return blocks.length > 0;
+}
+
+function findBlockIndexAt(node, offset) {
+  for (let i = 0; i < blocks.length; i++) {
+    const r = buildRange(blocks[i]);
+    if (!r) continue;
+    try {
+      if (r.isPointInRange(node, offset)) return i;
+    } catch (e) {}
+  }
+  return -1;
+}
+
+function findNextBlockIndex(node, offset) {
+  for (let i = 0; i < blocks.length; i++) {
+    const r = buildRange(blocks[i]);
+    if (!r) continue;
+    try {
+      if (r.comparePoint(node, offset) === 1) return i;
+    } catch (e) {}
+  }
+  return -1;
+}
+
+function caretRangeFromPointCompat(x, y) {
+  if (document.caretRangeFromPoint) {
+    return document.caretRangeFromPoint(x, y);
+  }
+  if (document.caretPositionFromPoint) {
+    const pos = document.caretPositionFromPoint(x, y);
+    if (!pos) return null;
+    const r = document.createRange();
+    try {
+      r.setStart(pos.offsetNode, pos.offset);
+      r.collapse(true);
+    } catch (e) { return null; }
+    return r;
+  }
+  return null;
+}
+
+document.addEventListener('dblclick', (e) => {
+  if (!window.speechSynthesis) return;
+  const range = caretRangeFromPointCompat(e.clientX, e.clientY);
+  if (!range || !range.startContainer) return;
+  const node = range.startContainer;
+  if (node.nodeType !== Node.TEXT_NODE) return;
+  const offset = range.startOffset;
+
+  if (!ensureBlocks()) {
+    ipcRenderer.send('tts:state', { state: 'idle', error: 'no-content', index: 0, total: 0 });
+    return;
+  }
+
+  let idx = findBlockIndexAt(node, offset);
+  if (idx === -1) idx = findNextBlockIndex(node, offset);
+  if (idx === -1) return;
+
+  try { window.speechSynthesis.cancel(); } catch (err) {}
+  state = 'reading';
+  currentIndex = idx;
+  autoScrollLocked = false;
+  ipcRenderer.send('tts:state', { state: 'reading', index: idx, total: blocks.length });
+  speakCurrent();
+}, true);
+
 function sendVoices() {
   try {
     const voices = window.speechSynthesis.getVoices();
