@@ -22,7 +22,7 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
-          java-version: '17'
+          java-version: '21'
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -34,7 +34,10 @@ jobs:
         working-directory: android-native
         env:
           BrokenDreamCI: '1'
-        run: ./gradlew assembleDebug --no-daemon --stacktrace 2>&1 | tee build-full.log
+        shell: bash
+        run: |
+          set -o pipefail
+          ./gradlew assembleDebug --no-daemon --stacktrace 2>&1 | tee build-full.log
 
       - name: Upload build log on failure
         if: failure()
