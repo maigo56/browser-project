@@ -27,6 +27,11 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Prepare shared assets
+        run: |
+          mkdir -p android-native/app/src/main/assets/shared/ui
+          cp shared/ui/* android-native/app/src/main/assets/shared/ui/
+
       - name: Grant execute permission for gradlew
         run: chmod +x android-native/gradlew
 
