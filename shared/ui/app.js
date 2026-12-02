@@ -1,9 +1,23 @@
 (function () {
-  const shell = window.browserShell;
-  if (!shell) {
-    document.body.innerHTML = '<div style="padding:20px;color:#c00">未检测到 shell 桥接，请通过 Electron 启动本页面。</div>';
-    return;
-  }
+  const noop = () => Promise.resolve();
+  const noopUnsub = () => () => {};
+  const noopShell = {
+    platform: 'unknown',
+    minimize: noop, toggleMaximize: noop, close: noop,
+    createTab: () => Promise.resolve(0), switchTab: noop, closeTab: noop,
+    navigate: noop, getTabList: () => Promise.resolve([]),
+    goBack: noop, goForward: noop, reload: noop,
+    getBookmarks: () => Promise.resolve([]), addBookmark: () => Promise.resolve([]), removeBookmark: () => Promise.resolve([]),
+    setUiHeight: () => Promise.resolve(0), getUiHeight: () => Promise.resolve(0),
+    onTabsUpdated: noopUnsub, onNavState: noopUnsub, onProgress: noopUnsub,
+    onDownloadDone: noopUnsub, onDownloadBlocked: noopUnsub,
+    ttsStart: noop, ttsPause: noop, ttsStop: noop,
+    ttsSetOptions: noop, ttsGetOptions: () => Promise.resolve({ voiceName: '', rate: 1, blockSize: 80, scrollRatio: 0.35, voices: [] }),
+    ttsScrollToCurrent: noop,
+    onTtsState: noopUnsub, onTtsBlockState: noopUnsub, onTtsVoices: noopUnsub,
+    openDownloadFolder: noop
+  };
+  const shell = window.browserShell || window.AndroidBridge || noopShell;
 
   const $ = (id) => document.getElementById(id);
 
