@@ -76,6 +76,43 @@ function writeBookmarks(list) {
   try { fs.writeFileSync(bookmarksPath, JSON.stringify(list, null, 2), 'utf8'); return true; } catch (e) { return false; }
 }
 
+// ── 朗读设置持久化 ──
+const settingsPath = path.join(userDataDir, 'settings.json');
+function readSettings() {
+  try {
+    const data = JSON.parse(fs.readFileSync(settingsPath, 'utf8'));
+    return data && typeof data === 'object' ? data : {};
+  } catch (e) {
+    return {};
+  }
+}
+function writeSettings(data) {
+  try {
+    fs.writeFileSync(settingsPath, JSON.stringify(data, null, 2), 'utf8');
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+function loadTtsOptions() {
+  const saved = readSettings().tts;
+  if (!saved || typeof saved !== 'object') return;
+  if (typeof saved.voiceName === 'string') ttsOptions.voiceName = saved.voiceName;
+  if (saved.rate !== undefined) ttsOptions.rate = Math.max(0.5, Math.min(2, parseFloat(saved.rate) || 1));
+  if (saved.blockSize !== undefined) ttsOptions.blockSize = Math.max(20, Math.min(500, parseInt(saved.blockSize) || 80));
+  if (saved.scrollRatio !== undefined) ttsOptions.scrollRatio = Math.max(0, Math.min(1, parseFloat(saved.scrollRatio) || 0.35));
+}
+function persistTtsOptions() {
+  const all = readSettings();
+  all.tts = {
+    voiceName: ttsOptions.voiceName,
+    rate: ttsOptions.rate,
+    blockSize: ttsOptions.blockSize,
+    scrollRatio: ttsOptions.scrollRatio
+  };
+  writeSettings(all);
+}
+
 // ── 窗口与视图 ──
 // 架构：主窗口 webContents 不加载内容，全部由两个 WebContentsView 承载：
 //   webView (每个标签一个)：y = TOP_UI_HEIGHT 到底部，承载网页
@@ -90,6 +127,7 @@ let activeTabId = null;
 let nextTabId = 1;
 let currentUiHeight = TOP_UI_HEIGHT;
 let ttsOptions = { voiceName: '', rate: 1, blockSize: 80, scrollRatio: 0.35 };
+loadTtsOptions();
 let ttsVoices = [];
 let ttsBarView = null;
 let ttsBarHeight = 0;
@@ -412,6 +450,7 @@ ipcMain.handle('tts:set-options', (e, opts) => {
   if (opts.rate !== undefined) ttsOptions.rate = Math.max(0.5, Math.min(2, parseFloat(opts.rate) || 1));
   if (opts.blockSize !== undefined) ttsOptions.blockSize = Math.max(20, Math.min(500, parseInt(opts.blockSize) || 80));
   if (opts.scrollRatio !== undefined) ttsOptions.scrollRatio = Math.max(0, Math.min(1, parseFloat(opts.scrollRatio) || 0.35));
+  persistTtsOptions();
   for (const t of tabs) {
     try { t.view.webContents.send('tts:set-options', ttsOptions); } catch (err) {}
   }
