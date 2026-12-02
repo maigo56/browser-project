@@ -362,4 +362,20 @@ ipcRenderer.on('tts:scroll-to-current', () => {
   if (r) scrollToBlock(r);
 });
 
+// ── 下载拦截：blob:/data: 协议的上报，普通 http(s) 放给 Electron ──
+document.addEventListener('click', (e) => {
+  let a = e.target;
+  while (a && a !== document && a.tagName !== 'A') a = a.parentElement;
+  if (!a || a.tagName !== 'A') return;
+  if (!a.hasAttribute('download')) return;
+  const href = a.href || '';
+  if (!/^(blob:|data:)/i.test(href)) return;
+  e.preventDefault();
+  e.stopPropagation();
+  ipcRenderer.send('download:blocked', {
+    name: a.getAttribute('download') || '',
+    kind: href.startsWith('blob:') ? 'blob' : 'data'
+  });
+}, true);
+
 ipcRenderer.send('tts:ready');
