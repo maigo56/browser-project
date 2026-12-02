@@ -60,6 +60,14 @@ contextBridge.exposeInMainWorld('browserShell', {
     return () => ipcRenderer.removeListener('download:done', listener);
   },
 
+  onDownloadBlocked: (callback) => {
+    if (typeof callback !== 'function') return () => {};
+    const listener = (_event, info) => callback(info);
+    ipcRenderer.on('download:blocked', listener);
+    return () => ipcRenderer.removeListener('download:blocked', listener);
+  },
+  openDownloadFolder: () => ipcRenderer.invoke('download:open-folder'),
+
   // ── TTS 朗读控制 ──
   ttsStart: () => ipcRenderer.invoke('tts:start'),
   ttsPause: () => ipcRenderer.invoke('tts:pause'),
