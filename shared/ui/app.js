@@ -304,8 +304,17 @@
   });
 
   // ── 语音列表与设置 ──
+  let savedVoiceName = '';
+
+  function applyVoiceSelection(name) {
+    if (!name) return false;
+    const has = Array.from(setTtsEngine.options).some(o => o.value === name);
+    if (has) { setTtsEngine.value = name; return true; }
+    return false;
+  }
+
   function fillVoices(voices) {
-    const current = setTtsEngine.value;
+    const current = setTtsEngine.value || savedVoiceName;
     while (setTtsEngine.options.length > 1) setTtsEngine.remove(1);
     if (!voices || !voices.length) return;
     voices.forEach(v => {
@@ -314,14 +323,14 @@
       opt.textContent = v.name + ' (' + v.lang + ')';
       setTtsEngine.appendChild(opt);
     });
-    if (current) setTtsEngine.value = current;
+    if (current) applyVoiceSelection(current);
   }
 
   shell.onTtsVoices(fillVoices);
 
   shell.ttsGetOptions().then((data) => {
     if (!data) return;
-    if (data.voiceName !== undefined) setTtsEngine.value = data.voiceName;
+    if (data.voiceName !== undefined) savedVoiceName = data.voiceName;
     if (data.rate !== undefined) {
       setTtsRate.value = data.rate;
       setTtsRateVal.textContent = parseFloat(data.rate).toFixed(1);
@@ -332,6 +341,7 @@
       setTtsScrollRatioVal.textContent = parseFloat(data.scrollRatio).toFixed(2);
     }
     if (data.voices) fillVoices(data.voices);
+    applyVoiceSelection(savedVoiceName);
   }).catch(() => {});
 
   setTtsEngine.addEventListener('change', () => {
