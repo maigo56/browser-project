@@ -24,7 +24,7 @@
             </intent-filter>
         </activity>
         <activity
-            android:name="io.dcloud.uniapp.UniAppActivity"
+            android:name=".MainActivity"
             android:configChanges="orientation|keyboard|keyboardHidden|smallestScreenSize|screenLayout|screenSize|mcc|mnc|fontScale|navigation|uiMode"
             android:exported="true"
             android:screenOrientation="portrait"
