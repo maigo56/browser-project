@@ -1,0 +1,38 @@
+{
+  "id": "__UNI__BD0D0E1",
+  "name": "车辆监控",
+  "description": "",
+  "version": {
+    "name": "1.0.1",
+    "code": "101"
+  },
+  "uni-app-x": {
+    "compilerVersion": "4.87"
+  },
+  "app-android": {
+    "distribute": {
+      "modules": {
+        "uni-storage": {},
+        "uni-event": {},
+        "uni-prompt": {},
+        "uni-exit": {},
+        "uni-getSystemInfo": {}
+      },
+      "icons": {
+        "hdpi": "/static/logo1.png",
+        "xhdpi": "/static/logo1.png",
+        "xxhdpi": "/static/logo1.png",
+        "xxxhdpi": "/static/logo1.png"
+      },
+      "splashScreens": {
+        "default": {}
+      },
+      "android": {
+        "keystore": "/static/key1/test.keystore",
+        "keystoreAlias": "test",
+        "keystorePassword": "123456",
+        "keystoreAliasPassword": "123456"
+      }
+    }
+  }
+}
