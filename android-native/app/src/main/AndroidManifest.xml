@@ -23,14 +23,7 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-        <activity
-            android:name=".MainActivity"
-            android:configChanges="orientation|keyboard|keyboardHidden|smallestScreenSize|screenLayout|screenSize|mcc|mnc|fontScale|navigation|uiMode"
-            android:exported="true"
-            android:screenOrientation="portrait"
-            android:theme="@style/UniAppX.Activity.DefaultTheme"
-            android:windowSoftInputMode="adjustResize"
-            tools:replace="android:exported,android:theme,android:configChanges,android:windowSoftInputMode,android:screenOrientation" />
+
 
         <meta-data
             android:name="DCLOUD_UNI_APPID"
