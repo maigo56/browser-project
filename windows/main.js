@@ -450,6 +450,18 @@ ipcMain.on('tts:ready', (event) => {
   }
 });
 
+// ── 下载：blob/data 拦截提示 + 打开下载目录 ──
+ipcMain.on('download:blocked', (event, info) => {
+  const tab = findTabByWebContents(event.sender);
+  if (tab && tab.id === activeTabId) {
+    sendToUi('download:blocked', info || {});
+  }
+});
+ipcMain.handle('download:open-folder', () => {
+  const { shell } = require('electron');
+  try { shell.openPath(downloadsDir); } catch (e) {}
+});
+
 app.whenReady().then(() => {
   if (portableWriteFail) {
     dialog.showMessageBox({
