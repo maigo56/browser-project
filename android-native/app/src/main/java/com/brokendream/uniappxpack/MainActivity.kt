@@ -2,31 +2,32 @@ package com.brokendream.uniappxpack
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.os.Bundle
 import android.util.TypedValue
+import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import org.json.JSONObject
 
 class MainActivity : Activity() {
     private lateinit var contentWebView: WebView
     private lateinit var uiWebView: WebView
 
-    // 与 shared/ui/index.html 的 Android 布局严格对应
-    // 顶部地址栏 50dp、底部 dock 56dp；改动这里要同步改 HTML
     private val topBarHeightDp = 50
     private val bottomDockHeightDp = 56
 
-    @SuppressLint("SetJavaScriptEnabled")
+    @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
         val root = FrameLayout(this)
 
-        // 底层：网页内容
         contentWebView = WebView(this)
         val cs: WebSettings = contentWebView.settings
         cs.javaScriptEnabled = true
@@ -38,9 +39,29 @@ class MainActivity : Activity() {
         cs.allowFileAccess = true
         cs.allowContentAccess = true
         cs.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-        contentWebView.webViewClient = WebViewClient()
         contentWebView.webChromeClient = WebChromeClient()
-        contentWebView.loadUrl("about:blank")
+        contentWebView.webViewClient = object : WebViewClient() {
+            override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
+                super.onPageStarted(view, url, favicon)
+                pushNavState()
+                pushPageInfo()
+            }
+            override fun onPageFinished(view: WebView, url: String?) {
+                super.onPageFinished(view, url)
+                pushNavState()
+                pushPageInfo()
+            }
+            override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
+                super.doUpdateVisitedHistory(view, url, isReload)
+                pushNavState()
+                pushPageInfo()
+            }
+            override fun onReceivedTitle(view: WebView, title: String?) {
+                super.onReceivedTitle(view, title)
+                pushPageInfo()
+            }
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = false
+        }
 
         val contentParams = FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT,
@@ -50,7 +71,6 @@ class MainActivity : Activity() {
         contentParams.bottomMargin = dp(bottomDockHeightDp)
         root.addView(contentWebView, contentParams)
 
-        // 上层：浏览器 UI（透明背景）
         uiWebView = WebView(this)
         val us: WebSettings = uiWebView.settings
         us.javaScriptEnabled = true
@@ -58,8 +78,9 @@ class MainActivity : Activity() {
         us.allowFileAccess = true
         us.allowContentAccess = true
         uiWebView.setBackgroundColor(Color.TRANSPARENT)
-        uiWebView.webViewClient = WebViewClient()
+        uiWebView.addJavascriptInterface(AndroidBridge(), "AndroidBridge")
         uiWebView.webChromeClient = WebChromeClient()
+        uiWebView.webViewClient = WebViewClient()
         uiWebView.loadUrl("file:///android_asset/shared/ui/index.html")
 
         val uiParams = FrameLayout.LayoutParams(
@@ -69,6 +90,8 @@ class MainActivity : Activity() {
         root.addView(uiWebView, uiParams)
 
         setContentView(root)
+
+        contentWebView.loadUrl("about:blank")
     }
 
     private fun dp(v: Int): Int = TypedValue.applyDimension(
@@ -76,6 +99,89 @@ class MainActivity : Activity() {
         v.toFloat(),
         resources.displayMetrics
     ).toInt()
+
+    private fun evalUi(js: String) {
+        if (!this::uiWebView.isInitialized) return
+        uiWebView.post { uiWebView.evaluateJavascript(js, null) }
+    }
+
+    private fun pushNavState() {
+        val cb = if (this::contentWebView.isInitialized) contentWebView.canGoBack() else false
+        val cf = if (this::contentWebView.isInitialized) contentWebView.canGoForward() else false
+        evalUi("window.__androidNavState && window.__androidNavState($cb,$cf);")
+    }
+
+    private fun pushPageInfo() {
+        if (!this::contentWebView.isInitialized) return
+        val url = contentWebView.url ?: ""
+        val title = contentWebView.title ?: ""
+        val urlJson = JSONObject.quote(url)
+        val titleJson = JSONObject.quote(title)
+        evalUi("window.__androidUrlChanged && window.__androidUrlChanged($urlJson);")
+        evalUi("window.__androidTitleChanged && window.__androidTitleChanged($titleJson);")
+    }
+
+    inner class AndroidBridge {
+        @JavascriptInterface
+        fun navigate(url: String?) {
+            if (url.isNullOrBlank()) return
+            contentWebView.post { contentWebView.loadUrl(url) }
+        }
+
+        @JavascriptInterface
+        fun goBack() {
+            contentWebView.post { if (contentWebView.canGoBack()) contentWebView.goBack() }
+        }
+
+        @JavascriptInterface
+        fun goForward() {
+            contentWebView.post { if (contentWebView.canGoForward()) contentWebView.goForward() }
+        }
+
+        @JavascriptInterface
+        fun reload() {
+            contentWebView.post { contentWebView.reload() }
+        }
+
+        @JavascriptInterface
+        fun canGoBack(): Boolean = if (this@MainActivity::contentWebView.isInitialized) contentWebView.canGoBack() else false
+
+        @JavascriptInterface
+        fun canGoForward(): Boolean = if (this@MainActivity::contentWebView.isInitialized) contentWebView.canGoForward() else false
+
+        @JavascriptInterface
+        fun getCurrentUrl(): String = if (this@MainActivity::contentWebView.isInitialized) (contentWebView.url ?: "") else ""
+
+        @JavascriptInterface
+        fun getCurrentTitle(): String = if (this@MainActivity::contentWebView.isInitialized) (contentWebView.title ?: "") else ""
+
+        @JavascriptInterface
+        fun getTabList(): String {
+            val url = if (this@MainActivity::contentWebView.isInitialized) (contentWebView.url ?: "") else ""
+            val title = if (this@MainActivity::contentWebView.isInitialized) (contentWebView.title ?: "") else ""
+            val obj = JSONObject()
+            obj.put("id", 1)
+            obj.put("title", if (title.isBlank()) "新标签页" else title)
+            obj.put("url", url)
+            obj.put("active", true)
+            return "[" + obj.toString() + "]"
+        }
+
+        @JavascriptInterface
+        fun moveToBack() {
+            runOnUiThread { moveTaskToBack(true) }
+        }
+
+        @JavascriptInterface
+        fun finishApp() {
+            runOnUiThread { finish() }
+        }
+
+        @JavascriptInterface
+        fun openDownloadFolder() {
+            // 安卓下载目录由系统 Downloads 管理，先留空实现，后续版本补
+        }
+    }
 
     @Suppress("DEPRECATION")
     override fun onBackPressed() {
