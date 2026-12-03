@@ -5,6 +5,8 @@ import android.app.Activity
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.os.Bundle
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import android.util.Log
 import android.util.TypedValue
 import android.view.MotionEvent
@@ -17,7 +19,9 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import org.json.JSONArray
 import org.json.JSONObject
+import java.util.Locale
 
 class MainActivity : Activity() {
     private lateinit var contentWebView: WebView
@@ -25,6 +29,10 @@ class MainActivity : Activity() {
 
     private val topBarHeightDp = 50
     private val bottomDockHeightDp = 56
+
+    private var tts: TextToSpeech? = null
+    private var ttsReady = false
+    private var ttsRate: Float = 1.0f
 
     @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -72,6 +80,8 @@ class MainActivity : Activity() {
             }
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = false
         }
+
+        contentWebView.addJavascriptInterface(TtsBridge(), "TtsBridge")
 
         val contentParams = FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT,
@@ -126,6 +136,50 @@ class MainActivity : Activity() {
         }
 
         contentWebView.loadUrl("about:blank")
+
+        initTts(null)
+    }
+
+    private fun initTts(enginePkg: String?) {
+        try {
+            tts?.stop()
+            tts?.shutdown()
+        } catch (e: Exception) {}
+        tts = if (enginePkg != null) {
+            TextToSpeech(this, { status -> onTtsInit(status) }, enginePkg)
+        } else {
+            TextToSpeech(this, { status -> onTtsInit(status) })
+        }
+    }
+
+    private fun onTtsInit(status: Int) {
+        ttsReady = (status == TextToSpeech.SUCCESS)
+        Log.d("BrowserBridge", "TTS init status=$status ready=$ttsReady")
+        if (ttsReady) {
+            try {
+                tts?.language = Locale.CHINA
+            } catch (e: Exception) {}
+            tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                override fun onStart(utteranceId: String?) {}
+                override fun onDone(utteranceId: String?) {
+                    if (utteranceId != null) {
+                        evalContent("window.__ttsOnDone && window.__ttsOnDone(" + JSONObject.quote(utteranceId) + ");")
+                    }
+                }
+                @Deprecated("Deprecated in Java")
+                override fun onError(utteranceId: String?) {
+                    if (utteranceId != null) {
+                        evalContent("window.__ttsOnDone && window.__ttsOnDone(" + JSONObject.quote(utteranceId) + ");")
+                    }
+                }
+            })
+        }
+        evalUi("window.__ttsReady && window.__ttsReady(" + ttsReady + ");")
+    }
+
+    private fun evalContent(js: String) {
+        if (!this::contentWebView.isInitialized) return
+        contentWebView.post { contentWebView.evaluateJavascript(js, null) }
     }
 
     private fun dp(v: Int): Int = TypedValue.applyDimension(
@@ -153,6 +207,31 @@ class MainActivity : Activity() {
         val titleJson = JSONObject.quote(title)
         evalUi("window.__androidUrlChanged && window.__androidUrlChanged($urlJson);")
         evalUi("window.__androidTitleChanged && window.__androidTitleChanged($titleJson);")
+    }
+
+    inner class TtsBridge {
+        @JavascriptInterface
+        fun speak(text: String?, utteranceId: String?) {
+            if (text.isNullOrBlank() || utteranceId.isNullOrBlank()) return
+            if (!ttsReady) {
+                Log.d("BrowserBridge", "TtsBridge.speak ignored: not ready")
+                return
+            }
+            runOnUiThread {
+                try {
+                    tts?.setSpeechRate(ttsRate)
+                    val params = android.os.Bundle()
+                    tts?.speak(text, TextToSpeech.QUEUE_FLUSH, params, utteranceId)
+                } catch (e: Exception) {
+                    Log.e("BrowserBridge", "speak failed", e)
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun stop() {
+            runOnUiThread { try { tts?.stop() } catch (e: Exception) {} }
+        }
     }
 
     inner class AndroidBridge {
@@ -223,6 +302,44 @@ class MainActivity : Activity() {
         fun openDownloadFolder() {
             // 安卓下载目录由系统 Downloads 管理，先留空实现，后续版本补
         }
+
+        @JavascriptInterface
+        fun ttsStart() {
+            evalContent("window.__ttsStart && window.__ttsStart();")
+        }
+
+        @JavascriptInterface
+        fun ttsStop() {
+            evalContent("window.__ttsStop && window.__ttsStop();")
+        }
+
+        @JavascriptInterface
+        fun ttsSetRate(rate: Float) {
+            ttsRate = rate
+        }
+
+        @JavascriptInterface
+        fun ttsGetEngines(): String {
+            val list = try { tts?.engines } catch (e: Exception) { null } ?: return "[]"
+            val defaultPkg = try { tts?.defaultEngine } catch (e: Exception) { null }
+            val arr = JSONArray()
+            for (info in list) {
+                val obj = JSONObject()
+                obj.put("name", info.name)
+                obj.put("label", info.label)
+                obj.put("isDefault", info.name == defaultPkg)
+                arr.put(obj)
+            }
+            return arr.toString()
+        }
+
+        @JavascriptInterface
+        fun ttsSetEngine(packageName: String?) {
+            runOnUiThread { initTts(packageName) }
+        }
+
+        @JavascriptInterface
+        fun ttsCurrentEngine(): String = try { tts?.defaultEngine ?: "" } catch (e: Exception) { "" }
     }
 
     @Suppress("DEPRECATION")
@@ -235,6 +352,9 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        try { tts?.stop(); tts?.shutdown() } catch (e: Exception) {}
+        tts = null
+        ttsReady = false
         if (this::contentWebView.isInitialized) contentWebView.destroy()
         if (this::uiWebView.isInitialized) uiWebView.destroy()
         super.onDestroy()
