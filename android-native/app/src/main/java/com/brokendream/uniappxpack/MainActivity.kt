@@ -7,6 +7,7 @@ import android.graphics.Color
 import android.os.Bundle
 import android.util.Log
 import android.util.TypedValue
+import android.view.MotionEvent
 import android.view.View
 import android.webkit.JavascriptInterface
 import android.webkit.ConsoleMessage
@@ -105,6 +106,24 @@ class MainActivity : Activity() {
         root.addView(uiWebView, uiParams)
 
         setContentView(root)
+
+        // UI 层是全屏透明的，会拦截中间网页区域的触摸。
+        // 这里把中间区域的触摸转发给 contentWebView，让网页能正常点击和滚动。
+        uiWebView.setOnTouchListener { v, event ->
+            val topPx = dp(topBarHeightDp).toFloat()
+            val dockPx = dp(bottomDockHeightDp).toFloat()
+            val y = event.y
+            val h = v.height.toFloat()
+            if (y <= topPx || y >= h - dockPx) {
+                false
+            } else {
+                val forwarded = MotionEvent.obtain(event)
+                forwarded.offsetLocation(0f, -topPx)
+                contentWebView.dispatchTouchEvent(forwarded)
+                forwarded.recycle()
+                true
+            }
+        }
 
         contentWebView.loadUrl("about:blank")
     }
