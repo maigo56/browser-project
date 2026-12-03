@@ -39,7 +39,12 @@ class MainActivity : Activity() {
         cs.allowFileAccess = true
         cs.allowContentAccess = true
         cs.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-        contentWebView.webChromeClient = WebChromeClient()
+        contentWebView.webChromeClient = object : WebChromeClient() {
+            override fun onReceivedTitle(view: WebView, title: String?) {
+                super.onReceivedTitle(view, title)
+                pushPageInfo()
+            }
+        }
         contentWebView.webViewClient = object : WebViewClient() {
             override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
                 super.onPageStarted(view, url, favicon)
@@ -54,10 +59,6 @@ class MainActivity : Activity() {
             override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
                 super.doUpdateVisitedHistory(view, url, isReload)
                 pushNavState()
-                pushPageInfo()
-            }
-            override fun onReceivedTitle(view: WebView, title: String?) {
-                super.onReceivedTitle(view, title)
                 pushPageInfo()
             }
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = false
