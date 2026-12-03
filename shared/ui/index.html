@@ -179,6 +179,7 @@
       var addrInputEl = document.getElementById('addr-input');
       if (addrForm && addrInputEl) {
         addrForm.addEventListener('submit', function () {
+          console.log('[ui] form submit fired');
           var evt = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
           addrInputEl.dispatchEvent(evt);
         });
