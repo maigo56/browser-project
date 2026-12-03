@@ -32,6 +32,7 @@
   #addressbar .icon-btn:hover { background: #e0e3e7; }
   #addressbar .icon-btn:disabled { color: #bbb; cursor: default; }
   #addressbar .icon-btn:disabled:hover { background: transparent; }
+  #addr-form { flex: 1; display: flex; margin: 0; }
   #addr-input { flex: 1; height: 32px; padding: 0 12px; border: 1px solid #d5d8dc; border-radius: 16px; font-size: 13px; background: #fff; outline: none; }
   #addr-input:focus { border-color: #4a90e2; }
 
@@ -109,7 +110,7 @@
       <button class="icon-btn" id="nav-back" title="后退" disabled>←</button>
       <button class="icon-btn" id="nav-forward" title="前进" disabled>→</button>
       <button class="icon-btn" id="nav-reload" title="刷新">↻</button>
-      <input id="addr-input" type="text" placeholder="输入网址或搜索..." />
+      <form id="addr-form" onsubmit="event.preventDefault(); return false;"><input id="addr-input" type="text" placeholder="输入网址或搜索..." enterkeyhint="go" /></form>
       <button class="icon-btn" id="btn-tts" title="朗读">🔊</button>
       <button class="icon-btn" id="btn-bookmark" title="收藏">★</button>
       <button class="icon-btn" id="btn-download" title="下载">↓</button>
@@ -171,6 +172,17 @@
     (function () {
       if (!/Android/i.test(navigator.userAgent)) return;
       document.body.classList.add('android');
+
+      // 软键盘“前往”走 IME action，不触发 keydown Enter；
+      // 监听 form submit 后合成一个 keydown 交给 app.js 的原有逻辑。
+      var addrForm = document.getElementById('addr-form');
+      var addrInputEl = document.getElementById('addr-input');
+      if (addrForm && addrInputEl) {
+        addrForm.addEventListener('submit', function () {
+          var evt = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+          addrInputEl.dispatchEvent(evt);
+        });
+      }
 
       // 底部 dock 按钮触发对应顶栏按钮的 click，不重复实现逻辑
       const map = {
