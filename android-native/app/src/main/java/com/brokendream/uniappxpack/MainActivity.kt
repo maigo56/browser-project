@@ -5,7 +5,9 @@ import android.app.Activity
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.os.Bundle
+import android.util.Log
 import android.util.TypedValue
+import android.view.View
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -79,6 +81,7 @@ class MainActivity : Activity() {
         us.allowFileAccess = true
         us.allowContentAccess = true
         uiWebView.setBackgroundColor(Color.TRANSPARENT)
+        uiWebView.setLayerType(View.LAYER_TYPE_SOFTWARE, null)
         uiWebView.addJavascriptInterface(AndroidBridge(), "AndroidBridge")
         uiWebView.webChromeClient = WebChromeClient()
         uiWebView.webViewClient = WebViewClient()
@@ -125,8 +128,17 @@ class MainActivity : Activity() {
     inner class AndroidBridge {
         @JavascriptInterface
         fun navigate(url: String?) {
+            Log.d("BrowserBridge", "navigate called: $url")
             if (url.isNullOrBlank()) return
-            contentWebView.post { contentWebView.loadUrl(url) }
+            contentWebView.post {
+                try {
+                    contentWebView.loadUrl(url)
+                    Log.d("BrowserBridge", "loadUrl dispatched: $url")
+                } catch (e: Exception) {
+                    Log.e("BrowserBridge", "loadUrl failed", e)
+                    evalUi("window.__androidError && window.__androidError('navigate 失败：'+${JSONObject.quote(e.message ?: "未知")});")
+                }
+            }
         }
 
         @JavascriptInterface
