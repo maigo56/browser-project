@@ -195,7 +195,16 @@
   function doNavigate() {
     const url = normalizeUrl(addrInput.value);
     if (!url) return;
-    shell.navigate(url).catch(() => {});
+    if (!window.browserShell && !window.AndroidBridge) {
+      if (typeof toast === 'function') toast('原生桥接未加载，网页无法加载', 3000);
+      addrInput.blur();
+      return;
+    }
+    try {
+      shell.navigate(url).catch(() => {});
+    } catch (e) {
+      if (typeof toast === 'function') toast('navigate 异常：' + (e && e.message ? e.message : e), 3000);
+    }
     addrInput.blur();
   }
 
