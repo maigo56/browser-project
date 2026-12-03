@@ -67,11 +67,13 @@ class MainActivity : Activity() {
                 super.onPageStarted(view, url, favicon)
                 pushNavState()
                 pushPageInfo()
+                evalContent("window.__ttsStop && window.__ttsStop();")
             }
             override fun onPageFinished(view: WebView, url: String?) {
                 super.onPageFinished(view, url)
                 pushNavState()
                 pushPageInfo()
+                injectTtsScript()
             }
             override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
                 super.doUpdateVisitedHistory(view, url, isReload)
@@ -182,6 +184,16 @@ class MainActivity : Activity() {
         contentWebView.post { contentWebView.evaluateJavascript(js, null) }
     }
 
+    private fun injectTtsScript() {
+        try {
+            val js = assets.open("shared/tts/content-tts.js").bufferedReader().use { it.readText() }
+            evalContent(js)
+            Log.d("BrowserBridge", "inject tts script ok, size=" + js.length)
+        } catch (e: Exception) {
+            Log.e("BrowserBridge", "inject tts script failed", e)
+        }
+    }
+
     private fun dp(v: Int): Int = TypedValue.applyDimension(
         TypedValue.COMPLEX_UNIT_DIP,
         v.toFloat(),
@@ -231,6 +243,17 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun stop() {
             runOnUiThread { try { tts?.stop() } catch (e: Exception) {} }
+        }
+
+        @JavascriptInterface
+        fun setRate(rate: Double) {
+            ttsRate = rate.toFloat()
+        }
+
+        @JavascriptInterface
+        fun onStateChanged(state: String?, index: Int, total: Int) {
+            val s = JSONObject.quote(state ?: "idle")
+            evalUi("window.__androidTtsState && window.__androidTtsState($s, $index, $total);")
         }
     }
 
