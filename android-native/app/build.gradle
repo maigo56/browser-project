@@ -94,10 +94,19 @@ android {
 
     signingConfigs {
         release {
-            storeFile file("./brokendream.jks")
-            storePassword "123456"
-            keyAlias "key0"
-            keyPassword "123456"
+            def ksPath = System.getenv("KEYSTORE_PATH")
+            if (ksPath != null && !ksPath.isEmpty() && file(ksPath).exists()) {
+                storeFile file(ksPath)
+                storePassword System.getenv("KEYSTORE_PASSWORD") ?: ""
+                keyAlias System.getenv("KEY_ALIAS") ?: ""
+                keyPassword System.getenv("KEY_PASSWORD") ?: ""
+            } else {
+                // 本地环境 / 未提供签名信息时回退到底本自带的调试 keystore
+                storeFile file("./brokendream.jks")
+                storePassword "123456"
+                keyAlias "key0"
+                keyPassword "123456"
+            }
         }
     }
 

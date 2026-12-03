@@ -65,13 +65,22 @@ jobs:
           name: android-build-log
           path: android-native/build-full.log
 
+      - name: Prepare artifact
+        shell: bash
+        run: |
+          mkdir -p dist
+          if [ -f android-native/app/build/outputs/apk/release/app-release.apk ]; then
+            cp android-native/app/build/outputs/apk/release/app-release.apk dist/PortableBrowser-release.apk
+          fi
+          if [ -f android-native/app/build/outputs/apk/debug/app-debug.apk ]; then
+            cp android-native/app/build/outputs/apk/debug/app-debug.apk dist/PortableBrowser-debug.apk
+          fi
+
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: PortableBrowser-android
-          path: |
-            android-native/app/build/outputs/apk/release/*.apk
-            android-native/app/build/outputs/apk/debug/*.apk
+          path: dist/*.apk
 
       - name: Upload to Release (tag push only)
         if: startsWith(github.ref, 'refs/tags/v')
@@ -80,4 +89,4 @@ jobs:
         run: |
           gh release view ${{ github.ref_name }} --repo "${{ github.repository }}" >/dev/null 2>&1 || \
           gh release create ${{ github.ref_name }} --title "${{ github.ref_name }}" --notes "Android release build" --repo "${{ github.repository }}"
-          gh release upload ${{ github.ref_name }} android-native/app/build/outputs/apk/release/*.apk --clobber --repo "${{ github.repository }}"
+          gh release upload ${{ github.ref_name }} dist/*.apk --clobber --repo "${{ github.repository }}"
