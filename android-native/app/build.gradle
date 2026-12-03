@@ -35,7 +35,7 @@ android {
     }
 
     defaultConfig {
-        applicationId "com.brokendream.uniappxpack"
+        applicationId "com.maigo56.portablebrowser"
         minSdk 24
         targetSdk 36
         versionCode 1
