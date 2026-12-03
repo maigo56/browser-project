@@ -9,6 +9,7 @@ import android.util.Log
 import android.util.TypedValue
 import android.view.View
 import android.webkit.JavascriptInterface
+import android.webkit.ConsoleMessage
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
@@ -45,6 +46,10 @@ class MainActivity : Activity() {
             override fun onReceivedTitle(view: WebView, title: String?) {
                 super.onReceivedTitle(view, title)
                 pushPageInfo()
+            }
+            override fun onConsoleMessage(msg: ConsoleMessage): Boolean {
+                Log.d("BrowserBridge", "[content] " + msg.message())
+                return true
             }
         }
         contentWebView.setBackgroundColor(Color.WHITE)
@@ -84,7 +89,12 @@ class MainActivity : Activity() {
         uiWebView.setBackgroundColor(Color.TRANSPARENT)
         uiWebView.setLayerType(View.LAYER_TYPE_SOFTWARE, null)
         uiWebView.addJavascriptInterface(AndroidBridge(), "AndroidBridge")
-        uiWebView.webChromeClient = WebChromeClient()
+        uiWebView.webChromeClient = object : WebChromeClient() {
+            override fun onConsoleMessage(msg: ConsoleMessage): Boolean {
+                Log.d("BrowserBridge", "[ui] " + msg.message())
+                return true
+            }
+        }
         uiWebView.webViewClient = WebViewClient()
         uiWebView.loadUrl("file:///android_asset/shared/ui/index.html")
 

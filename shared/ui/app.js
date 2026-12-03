@@ -51,7 +51,7 @@
       createTab: () => Promise.resolve(1),
       switchTab: () => Promise.resolve(),
       closeTab: () => Promise.resolve(),
-      navigate: (url) => { bridge.navigate(url); return Promise.resolve(); },
+      navigate: (url) => { console.log('[app.js] shell.navigate ' + url); bridge.navigate(url); return Promise.resolve(); },
       getTabList: () => Promise.resolve(parseTabs(bridge.getTabList())),
       goBack: () => { bridge.goBack(); return Promise.resolve(); },
       goForward: () => { bridge.goForward(); return Promise.resolve(); },
@@ -194,6 +194,7 @@
 
   function doNavigate() {
     const url = normalizeUrl(addrInput.value);
+    console.log('[app.js] doNavigate url=' + url);
     if (!url) return;
     if (!window.browserShell && !window.AndroidBridge) {
       if (typeof toast === 'function') toast('原生桥接未加载，网页无法加载', 3000);
