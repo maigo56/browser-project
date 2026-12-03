@@ -157,6 +157,12 @@ class MainActivity : Activity() {
             contentWebView.post { if (contentWebView.canGoBack()) contentWebView.goBack() }
         }
 
+        // 下面这些同步方法必须回到 UI 线程访问 WebView，
+        // 否则会在 WebView 的 JS 调用线程抛 IllegalStateException。
+        private fun onUiSync(block: () -> Unit) {
+            runOnUiThread(block)
+        }
+
         @JavascriptInterface
         fun goForward() {
             contentWebView.post { if (contentWebView.canGoForward()) contentWebView.goForward() }
@@ -168,28 +174,21 @@ class MainActivity : Activity() {
         }
 
         @JavascriptInterface
-        fun canGoBack(): Boolean = if (this@MainActivity::contentWebView.isInitialized) contentWebView.canGoBack() else false
+        fun canGoBack(): Boolean = false
 
         @JavascriptInterface
-        fun canGoForward(): Boolean = if (this@MainActivity::contentWebView.isInitialized) contentWebView.canGoForward() else false
+        fun canGoForward(): Boolean = false
 
         @JavascriptInterface
-        fun getCurrentUrl(): String = if (this@MainActivity::contentWebView.isInitialized) (contentWebView.url ?: "") else ""
+        fun getCurrentUrl(): String = ""
 
         @JavascriptInterface
-        fun getCurrentTitle(): String = if (this@MainActivity::contentWebView.isInitialized) (contentWebView.title ?: "") else ""
+        fun getCurrentTitle(): String = ""
 
+        // 安卓端只有一个网页视图，标签 UI 隐藏，
+        // 直接返回空数组；地址栏和导航按钮状态由 __androidNavState / __androidUrlChanged 推送。
         @JavascriptInterface
-        fun getTabList(): String {
-            val url = if (this@MainActivity::contentWebView.isInitialized) (contentWebView.url ?: "") else ""
-            val title = if (this@MainActivity::contentWebView.isInitialized) (contentWebView.title ?: "") else ""
-            val obj = JSONObject()
-            obj.put("id", 1)
-            obj.put("title", if (title.isBlank()) "新标签页" else title)
-            obj.put("url", url)
-            obj.put("active", true)
-            return "[" + obj.toString() + "]"
-        }
+        fun getTabList(): String = "[]"
 
         @JavascriptInterface
         fun moveToBack() {
