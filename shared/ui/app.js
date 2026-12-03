@@ -17,7 +17,76 @@
     onTtsState: noopUnsub, onTtsBlockState: noopUnsub, onTtsVoices: noopUnsub,
     openDownloadFolder: noop
   };
-  const shell = window.browserShell || window.AndroidBridge || noopShell;
+  function buildAndroidShell(bridge) {
+    const listeners = { navState: [], progress: [], downloadDone: [], downloadBlocked: [], ttsState: [], ttsBlockState: [], ttsVoices: [], tabsUpdated: [] };
+    function emit(name, data) {
+      (listeners[name] || []).forEach(fn => { try { fn(data); } catch (e) {} });
+    }
+    function sub(name) { return (fn) => { if (typeof fn === 'function') listeners[name].push(fn); return () => {}; }; }
+    function parseTabs(json) { try { return JSON.parse(json) || []; } catch (e) { return []; } }
+
+    window.__androidNavState = function (canBack, canFwd) {
+      const b = !!canBack, f = !!canFwd;
+      const nb = document.getElementById('nav-back');
+      const nf = document.getElementById('nav-forward');
+      const db = document.getElementById('dock-back');
+      const df = document.getElementById('dock-forward');
+      if (nb) nb.disabled = !b;
+      if (nf) nf.disabled = !f;
+      if (db) db.disabled = !b;
+      if (df) df.disabled = !f;
+      emit('navState', { canGoBack: b, canGoForward: f, loading: false });
+    };
+    window.__androidUrlChanged = function (url) {
+      const inp = document.getElementById('addr-input');
+      if (inp && document.activeElement !== inp) inp.value = url && url !== 'about:blank' ? url : '';
+    };
+    window.__androidTitleChanged = function (title) {};
+
+    return {
+      platform: 'android',
+      minimize: () => bridge.moveToBack(),
+      toggleMaximize: () => {},
+      close: () => bridge.finishApp(),
+      createTab: () => Promise.resolve(1),
+      switchTab: () => Promise.resolve(),
+      closeTab: () => Promise.resolve(),
+      navigate: (url) => { bridge.navigate(url); return Promise.resolve(); },
+      getTabList: () => Promise.resolve(parseTabs(bridge.getTabList())),
+      goBack: () => { bridge.goBack(); return Promise.resolve(); },
+      goForward: () => { bridge.goForward(); return Promise.resolve(); },
+      reload: () => { bridge.reload(); return Promise.resolve(); },
+      getBookmarks: () => Promise.resolve([]),
+      addBookmark: () => Promise.resolve([]),
+      removeBookmark: () => Promise.resolve([]),
+      setUiHeight: () => Promise.resolve(0),
+      getUiHeight: () => Promise.resolve(0),
+      onTabsUpdated: sub('tabsUpdated'),
+      onNavState: sub('navState'),
+      onProgress: sub('progress'),
+      onDownloadDone: sub('downloadDone'),
+      onDownloadBlocked: sub('downloadBlocked'),
+      ttsStart: () => Promise.resolve(),
+      ttsPause: () => Promise.resolve(),
+      ttsStop: () => Promise.resolve(),
+      ttsSetOptions: () => Promise.resolve(),
+      ttsGetOptions: () => Promise.resolve({ voiceName: '', rate: 1, blockSize: 80, scrollRatio: 0.35, voices: [] }),
+      ttsScrollToCurrent: () => Promise.resolve(),
+      onTtsState: sub('ttsState'),
+      onTtsBlockState: sub('ttsBlockState'),
+      onTtsVoices: sub('ttsVoices'),
+      openDownloadFolder: () => Promise.resolve()
+    };
+  }
+
+  let shell;
+  if (window.browserShell) {
+    shell = window.browserShell;
+  } else if (window.AndroidBridge) {
+    shell = buildAndroidShell(window.AndroidBridge);
+  } else {
+    shell = noopShell;
+  }
 
   const $ = (id) => document.getElementById(id);
 
