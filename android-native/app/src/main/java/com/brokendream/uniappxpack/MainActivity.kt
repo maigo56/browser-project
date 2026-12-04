@@ -177,6 +177,24 @@ class MainActivity : Activity() {
             })
         }
         evalUi("window.__ttsReady && window.__ttsReady(" + ttsReady + ");")
+        if (ttsReady) {
+            val enginesJson = buildEnginesJson()
+            evalUi("window.__androidTtsEngines && window.__androidTtsEngines(" + JSONObject.quote(enginesJson) + ");")
+        }
+    }
+
+    private fun buildEnginesJson(): String {
+        val list = try { tts?.engines } catch (e: Exception) { null } ?: return "[]"
+        val defaultPkg = try { tts?.defaultEngine } catch (e: Exception) { null }
+        val arr = JSONArray()
+        for (info in list) {
+            val obj = JSONObject()
+            obj.put("name", info.name)
+            obj.put("label", info.label)
+            obj.put("isDefault", info.name == defaultPkg)
+            arr.put(obj)
+        }
+        return arr.toString()
     }
 
     private fun evalContent(js: String) {
@@ -362,19 +380,7 @@ class MainActivity : Activity() {
         }
 
         @JavascriptInterface
-        fun ttsGetEngines(): String {
-            val list = try { tts?.engines } catch (e: Exception) { null } ?: return "[]"
-            val defaultPkg = try { tts?.defaultEngine } catch (e: Exception) { null }
-            val arr = JSONArray()
-            for (info in list) {
-                val obj = JSONObject()
-                obj.put("name", info.name)
-                obj.put("label", info.label)
-                obj.put("isDefault", info.name == defaultPkg)
-                arr.put(obj)
-            }
-            return arr.toString()
-        }
+        fun ttsGetEngines(): String = buildEnginesJson()
 
         @JavascriptInterface
         fun ttsSetEngine(packageName: String?) {
