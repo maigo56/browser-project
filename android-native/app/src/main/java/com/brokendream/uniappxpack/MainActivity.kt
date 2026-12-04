@@ -33,6 +33,7 @@ class MainActivity : Activity() {
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private var ttsRate: Float = 1.0f
+    @Volatile private var uiOverlayActive = false
 
     @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -122,6 +123,7 @@ class MainActivity : Activity() {
         // UI 层是全屏透明的，会拦截中间网页区域的触摸。
         // 这里把中间区域的触摸转发给 contentWebView，让网页能正常点击和滚动。
         uiWebView.setOnTouchListener { v, event ->
+            if (uiOverlayActive) return@setOnTouchListener false
             val topPx = dp(topBarHeightDp).toFloat()
             val dockPx = dp(bottomDockHeightDp).toFloat()
             val y = event.y
@@ -342,6 +344,11 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun openDownloadFolder() {
             // 安卓下载目录由系统 Downloads 管理，先留空实现，后续版本补
+        }
+
+        @JavascriptInterface
+        fun setOverlayActive(active: Boolean) {
+            runOnUiThread { uiOverlayActive = active }
         }
 
         @JavascriptInterface
