@@ -169,6 +169,8 @@
   let lastTabs = [];
   let panelOpen = null;
   let ttsState = 'idle';
+  let ttsIndex = 0;
+  let ttsTotal = 0;
 
   function syncUiHeight() {
     const h = panelOpen !== null ? 2000 : BASE_UI_HEIGHT;
@@ -419,18 +421,31 @@
   // ── TTS 按钮（三态图标，状态条由底部独立视图承载）──
   function updateTtsButton() {
     const dockTts = document.getElementById('dock-tts');
+    const androidBar = document.getElementById('android-tts-bar');
+    const androidProgress = document.getElementById('android-tts-progress');
+    function setBar(active) {
+      if (androidBar) androidBar.classList.toggle('active', active);
+      if (window.AndroidBridge && typeof window.AndroidBridge.setTtsBarActive === 'function') {
+        try { window.AndroidBridge.setTtsBarActive(active); } catch (e) {}
+      }
+    }
     if (ttsState === 'reading') {
       btnTts.textContent = '⏸';
       btnTts.title = '暂停朗读';
       if (dockTts) { dockTts.textContent = '⏸'; dockTts.title = '暂停朗读'; }
+      setBar(true);
+      if (androidProgress) androidProgress.textContent = '朗读中 ' + (ttsIndex + 1) + '/' + ttsTotal;
     } else if (ttsState === 'paused') {
       btnTts.textContent = '▶';
       btnTts.title = '继续朗读';
       if (dockTts) { dockTts.textContent = '▶'; dockTts.title = '继续朗读'; }
+      setBar(true);
+      if (androidProgress) androidProgress.textContent = '已暂停 ' + (ttsIndex + 1) + '/' + ttsTotal;
     } else {
       btnTts.textContent = '🔊';
       btnTts.title = '朗读';
       if (dockTts) { dockTts.textContent = '🔊'; dockTts.title = '朗读'; }
+      setBar(false);
     }
   }
 
@@ -441,8 +456,14 @@
       return;
     }
     ttsState = data.state || 'idle';
+    if (typeof data.index === 'number') ttsIndex = data.index;
+    if (typeof data.total === 'number') ttsTotal = data.total;
     updateTtsButton();
   });
+
+  window.__androidTtsNoContent = function () {
+    toast('当前页面没有可朗读的内容', 2000);
+  };
 
   btnTts.addEventListener('click', async () => {
     try {
@@ -520,6 +541,15 @@
   panelLayer.addEventListener('click', (e) => {
     if (e.target === panelLayer) closePanel();
   });
+
+  const androidTtsScrollBtn = document.getElementById('android-tts-scroll');
+  const androidTtsStopBtn = document.getElementById('android-tts-stop');
+  if (androidTtsScrollBtn) {
+    androidTtsScrollBtn.addEventListener('click', () => shell.ttsScrollToCurrent().catch(() => {}));
+  }
+  if (androidTtsStopBtn) {
+    androidTtsStopBtn.addEventListener('click', () => shell.ttsStop().catch(() => {}));
+  }
 
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && panelOpen) closePanel();
