@@ -174,6 +174,9 @@
     const h = panelOpen !== null ? 2000 : BASE_UI_HEIGHT;
     shell.setUiHeight(h).catch(() => {});
     panelLayer.style.top = BASE_UI_HEIGHT + 'px';
+    if (window.AndroidBridge && typeof window.AndroidBridge.setOverlayActive === 'function') {
+      try { window.AndroidBridge.setOverlayActive(panelOpen !== null); } catch (e) {}
+    }
   }
 
   // ── 窗口控制 ──
