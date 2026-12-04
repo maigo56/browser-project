@@ -43,6 +43,24 @@
     };
     window.__androidTitleChanged = function (title) {};
 
+    let ttsRate = 1.0;
+    let ttsBlockSize = 80;
+    let ttsScrollRatio = 0.35;
+    let ttsVoiceName = '';
+
+    window.__androidTtsState = function (state, index, total) {
+      emit('ttsState', { state: state, index: index, total: total });
+    };
+
+    function parseEngines(json) {
+      try {
+        const arr = JSON.parse(json) || [];
+        return arr.map(function (e) {
+          return { name: e.name, lang: e.label || e.name, local: e.isDefault === true };
+        });
+      } catch (e) { return []; }
+    }
+
     return {
       platform: 'android',
       minimize: () => bridge.moveToBack(),
@@ -66,15 +84,36 @@
       onProgress: sub('progress'),
       onDownloadDone: sub('downloadDone'),
       onDownloadBlocked: sub('downloadBlocked'),
-      ttsStart: () => Promise.resolve(),
-      ttsPause: () => Promise.resolve(),
-      ttsStop: () => Promise.resolve(),
-      ttsSetOptions: () => Promise.resolve(),
-      ttsGetOptions: () => Promise.resolve({ voiceName: '', rate: 1, blockSize: 80, scrollRatio: 0.35, voices: [] }),
-      ttsScrollToCurrent: () => Promise.resolve(),
+      ttsStart: () => { try { bridge.ttsStart(); } catch (e) {} return Promise.resolve(); },
+      ttsPause: () => { try { bridge.ttsPause(); } catch (e) {} return Promise.resolve(); },
+      ttsStop: () => { try { bridge.ttsStop(); } catch (e) {} return Promise.resolve(); },
+      ttsScrollToCurrent: () => { try { bridge.ttsScrollToCurrent(); } catch (e) {} return Promise.resolve(); },
+      ttsSetOptions: (opts) => {
+        if (!opts) return Promise.resolve();
+        if (opts.rate !== undefined) ttsRate = Math.max(0.5, Math.min(2, parseFloat(opts.rate) || 1));
+        if (opts.blockSize !== undefined) ttsBlockSize = Math.max(20, Math.min(500, parseInt(opts.blockSize) || 80));
+        if (opts.scrollRatio !== undefined) ttsScrollRatio = Math.max(0, Math.min(1, parseFloat(opts.scrollRatio) || 0.35));
+        if (typeof opts.voiceName === 'string') {
+          ttsVoiceName = opts.voiceName;
+          try { bridge.ttsSetEngine(opts.voiceName); } catch (e) {}
+        }
+        try { bridge.ttsSetOptions(ttsRate, ttsBlockSize, ttsScrollRatio); } catch (e) {}
+        return Promise.resolve();
+      },
+      ttsGetOptions: () => {
+        let engines = [];
+        try { engines = parseEngines(bridge.ttsGetEngines()); } catch (e) {}
+        return Promise.resolve({
+          voiceName: ttsVoiceName,
+          rate: ttsRate,
+          blockSize: ttsBlockSize,
+          scrollRatio: ttsScrollRatio,
+          voices: engines
+        });
+      },
       onTtsState: sub('ttsState'),
-      onTtsBlockState: sub('ttsBlockState'),
-      onTtsVoices: sub('ttsVoices'),
+      onTtsBlockState: sub('ttsState'),
+      onTtsVoices: () => () => {},
       openDownloadFolder: () => Promise.resolve()
     };
   }
