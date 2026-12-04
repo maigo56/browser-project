@@ -34,6 +34,8 @@ class MainActivity : Activity() {
     private var ttsReady = false
     private var ttsRate: Float = 1.0f
     @Volatile private var uiOverlayActive = false
+    @Volatile private var ttsBarActive = false
+    private val ttsBarHeightDp = 36
 
     @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -126,9 +128,10 @@ class MainActivity : Activity() {
             if (uiOverlayActive) return@setOnTouchListener false
             val topPx = dp(topBarHeightDp).toFloat()
             val dockPx = dp(bottomDockHeightDp).toFloat()
+            val ttsBarPx = if (ttsBarActive) dp(ttsBarHeightDp).toFloat() else 0f
             val y = event.y
             val h = v.height.toFloat()
-            if (y <= topPx || y >= h - dockPx) {
+            if (y <= topPx || y >= h - dockPx - ttsBarPx) {
                 false
             } else {
                 val forwarded = MotionEvent.obtain(event)
@@ -271,6 +274,11 @@ class MainActivity : Activity() {
         }
 
         @JavascriptInterface
+        fun onNoContent() {
+            evalUi("window.__androidTtsNoContent && window.__androidTtsNoContent();")
+        }
+
+        @JavascriptInterface
         fun onStateChanged(state: String?, index: Int, total: Int) {
             val s = JSONObject.quote(state ?: "idle")
             evalUi("window.__androidTtsState && window.__androidTtsState($s, $index, $total);")
@@ -349,6 +357,11 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun setOverlayActive(active: Boolean) {
             runOnUiThread { uiOverlayActive = active }
+        }
+
+        @JavascriptInterface
+        fun setTtsBarActive(active: Boolean) {
+            runOnUiThread { ttsBarActive = active }
         }
 
         @JavascriptInterface
