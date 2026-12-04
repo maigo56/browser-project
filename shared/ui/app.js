@@ -37,11 +37,23 @@
       if (df) df.disabled = !f;
       emit('navState', { canGoBack: b, canGoForward: f, loading: false });
     };
+    let currentUrl = '';
+    let currentTitle = '';
+
+    function pushCurrentTab() {
+      emit('tabsUpdated', [{ id: 1, title: currentTitle || '新标签页', url: currentUrl, active: true }]);
+    }
+
     window.__androidUrlChanged = function (url) {
+      currentUrl = url || '';
       const inp = document.getElementById('addr-input');
-      if (inp && document.activeElement !== inp) inp.value = url && url !== 'about:blank' ? url : '';
+      if (inp && document.activeElement !== inp) inp.value = currentUrl && currentUrl !== 'about:blank' ? currentUrl : '';
+      pushCurrentTab();
     };
-    window.__androidTitleChanged = function (title) {};
+    window.__androidTitleChanged = function (title) {
+      currentTitle = title || '';
+      pushCurrentTab();
+    };
 
     let ttsRate = 1.0;
     let ttsBlockSize = 80;
@@ -88,7 +100,7 @@
       switchTab: () => Promise.resolve(),
       closeTab: () => Promise.resolve(),
       navigate: (url) => { console.log('[app.js] shell.navigate ' + url); bridge.navigate(url); return Promise.resolve(); },
-      getTabList: () => Promise.resolve(parseTabs(bridge.getTabList())),
+      getTabList: () => Promise.resolve([{ id: 1, title: currentTitle || '新标签页', url: currentUrl, active: true }]),
       goBack: () => { bridge.goBack(); return Promise.resolve(); },
       goForward: () => { bridge.goForward(); return Promise.resolve(); },
       reload: () => { bridge.reload(); return Promise.resolve(); },
