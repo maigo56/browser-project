@@ -5,6 +5,14 @@ import android.app.Activity
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.os.Bundle
+import android.app.DownloadManager
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.util.Log
@@ -36,6 +44,19 @@ class MainActivity : Activity() {
     @Volatile private var uiOverlayActive = false
     @Volatile private var ttsBarActive = false
     private val ttsBarHeightDp = 36
+
+    private val prefs by lazy { getSharedPreferences("browser", MODE_PRIVATE) }
+    private val pendingDownloads = java.util.concurrent.ConcurrentHashMap<Long, String>()
+
+    private val downloadReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action != DownloadManager.ACTION_DOWNLOAD_COMPLETE) return
+            val id = intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1L)
+            val name = pendingDownloads.remove(id) ?: return
+            val nameJson = JSONObject.quote(name)
+            evalUi("window.__androidDownloadDone && window.__androidDownloadDone($nameJson);")
+        }
+    }
 
     @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -142,6 +163,43 @@ class MainActivity : Activity() {
             }
         }
 
+        contentWebView.setDownloadListener { url, userAgent, contentDisposition, mimetype, contentLength ->
+            Log.d("BrowserBridge", "download start: " + url)
+            if (url.startsWith("blob:") || url.startsWith("data:")) {
+                val kind = if (url.startsWith("blob:")) "blob" else "data"
+                val kindJson = JSONObject.quote(kind)
+                evalUi("window.__androidDownloadBlocked && window.__androidDownloadBlocked($kindJson);")
+                return@setDownloadListener
+            }
+            try {
+                val fileName = URLUtil.guessFileName(url, contentDisposition, mimetype)
+                val request = DownloadManager.Request(Uri.parse(url))
+                if (!mimetype.isNullOrBlank()) request.setMimeType(mimetype)
+                if (!userAgent.isNullOrBlank()) request.addRequestHeader("User-Agent", userAgent)
+                request.setTitle(fileName)
+                request.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                request.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName)
+                val dm = getSystemService(DOWNLOAD_SERVICE) as DownloadManager
+                val id = dm.enqueue(request)
+                pendingDownloads[id] = fileName
+                Log.d("BrowserBridge", "download enqueued: " + fileName)
+            } catch (e: Exception) {
+                Log.e("BrowserBridge", "download failed", e)
+            }
+        }
+
+        try {
+            val filter = IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(downloadReceiver, filter, Context.RECEIVER_EXPORTED)
+            } else {
+                @Suppress("DEPRECATION")
+                registerReceiver(downloadReceiver, filter)
+            }
+        } catch (e: Exception) {
+            Log.e("BrowserBridge", "register download receiver failed", e)
+        }
+
         contentWebView.loadUrl("about:blank")
 
         initTts(null)
@@ -186,6 +244,15 @@ class MainActivity : Activity() {
             val enginesJson = buildEnginesJson()
             evalUi("window.__androidTtsEngines && window.__androidTtsEngines(" + JSONObject.quote(enginesJson) + ");")
         }
+    }
+
+    private fun readBookmarks(): JSONArray {
+        val s = prefs.getString("bookmarks", "[]") ?: "[]"
+        return try { JSONArray(s) } catch (e: Exception) { JSONArray() }
+    }
+
+    private fun writeBookmarks(arr: JSONArray) {
+        prefs.edit().putString("bookmarks", arr.toString()).apply()
     }
 
     private fun buildEnginesJson(): String {
@@ -355,6 +422,38 @@ class MainActivity : Activity() {
         }
 
         @JavascriptInterface
+        fun getBookmarks(): String = readBookmarks().toString()
+
+        @JavascriptInterface
+        fun addBookmark(title: String?, url: String?): String {
+            if (url.isNullOrBlank()) return readBookmarks().toString()
+            val arr = readBookmarks()
+            for (i in 0 until arr.length()) {
+                try {
+                    if (arr.getJSONObject(i).optString("url") == url) return arr.toString()
+                } catch (e: Exception) {}
+            }
+            val obj = JSONObject()
+            obj.put("title", title ?: url)
+            obj.put("url", url)
+            arr.put(obj)
+            writeBookmarks(arr)
+            return arr.toString()
+        }
+
+        @JavascriptInterface
+        fun removeBookmark(index: Int): String {
+            val arr = readBookmarks()
+            if (index < 0 || index >= arr.length()) return arr.toString()
+            val newArr = JSONArray()
+            for (i in 0 until arr.length()) {
+                if (i != index) newArr.put(arr.get(i))
+            }
+            writeBookmarks(newArr)
+            return newArr.toString()
+        }
+
+        @JavascriptInterface
         fun setOverlayActive(active: Boolean) {
             runOnUiThread { uiOverlayActive = active }
         }
@@ -421,6 +520,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        try { unregisterReceiver(downloadReceiver) } catch (e: Exception) {}
         try { tts?.stop(); tts?.shutdown() } catch (e: Exception) {}
         tts = null
         ttsReady = false
