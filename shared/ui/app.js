@@ -52,6 +52,14 @@
       emit('ttsState', { state: state, index: index, total: total });
     };
 
+    window.__androidDownloadDone = function (name) {
+      emit('downloadDone', { state: 'completed', filename: name, path: name });
+    };
+
+    window.__androidDownloadBlocked = function (kind) {
+      emit('downloadBlocked', { kind: kind || 'blob' });
+    };
+
     window.__androidTtsEngines = function (json) {
       try {
         const arr = JSON.parse(json) || [];
@@ -84,9 +92,9 @@
       goBack: () => { bridge.goBack(); return Promise.resolve(); },
       goForward: () => { bridge.goForward(); return Promise.resolve(); },
       reload: () => { bridge.reload(); return Promise.resolve(); },
-      getBookmarks: () => Promise.resolve([]),
-      addBookmark: () => Promise.resolve([]),
-      removeBookmark: () => Promise.resolve([]),
+      getBookmarks: () => { try { return Promise.resolve(JSON.parse(bridge.getBookmarks()) || []); } catch (e) { return Promise.resolve([]); } },
+      addBookmark: (bm) => { try { return Promise.resolve(JSON.parse(bridge.addBookmark(bm.title || '', bm.url || '')) || []); } catch (e) { return Promise.resolve([]); } },
+      removeBookmark: (idx) => { try { return Promise.resolve(JSON.parse(bridge.removeBookmark(idx)) || []); } catch (e) { return Promise.resolve([]); } },
       setUiHeight: () => Promise.resolve(0),
       getUiHeight: () => Promise.resolve(0),
       onTabsUpdated: sub('tabsUpdated'),
