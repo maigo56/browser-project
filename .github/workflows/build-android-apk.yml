@@ -30,8 +30,8 @@ jobs:
 
       - name: Prepare shared assets
         run: |
-          mkdir -p android-native/app/src/main/assets/shared/ui
-          cp shared/ui/* android-native/app/src/main/assets/shared/ui/
+          mkdir -p android-native/app/src/main/assets/shared
+          cp -r shared/. android-native/app/src/main/assets/shared/
 
       - name: Decode keystore (tag only)
         if: startsWith(github.ref, 'refs/tags/v')
