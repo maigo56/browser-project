@@ -52,6 +52,16 @@
       emit('ttsState', { state: state, index: index, total: total });
     };
 
+    window.__androidTtsEngines = function (json) {
+      try {
+        const arr = JSON.parse(json) || [];
+        const voices = arr.map(function (e) {
+          return { name: e.name, lang: e.label || e.name, local: e.isDefault === true };
+        });
+        emit('ttsVoices', voices);
+      } catch (e) {}
+    };
+
     function parseEngines(json) {
       try {
         const arr = JSON.parse(json) || [];
@@ -113,7 +123,7 @@
       },
       onTtsState: sub('ttsState'),
       onTtsBlockState: sub('ttsState'),
-      onTtsVoices: () => () => {},
+      onTtsVoices: sub('ttsVoices'),
       openDownloadFolder: () => Promise.resolve()
     };
   }
