@@ -405,15 +405,19 @@
 
   // ── TTS 按钮（三态图标，状态条由底部独立视图承载）──
   function updateTtsButton() {
+    const dockTts = document.getElementById('dock-tts');
     if (ttsState === 'reading') {
       btnTts.textContent = '⏸';
       btnTts.title = '暂停朗读';
+      if (dockTts) { dockTts.textContent = '⏸'; dockTts.title = '暂停朗读'; }
     } else if (ttsState === 'paused') {
       btnTts.textContent = '▶';
       btnTts.title = '继续朗读';
+      if (dockTts) { dockTts.textContent = '▶'; dockTts.title = '继续朗读'; }
     } else {
       btnTts.textContent = '🔊';
       btnTts.title = '朗读';
+      if (dockTts) { dockTts.textContent = '🔊'; dockTts.title = '朗读'; }
     }
   }
 
