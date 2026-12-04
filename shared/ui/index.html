@@ -57,7 +57,10 @@
   body.android #progress-bar { bottom: -1px; }
   body.android #content-placeholder { display: block; flex: 1; min-height: 0; }
   body.android #bottom-dock { display: flex; }
-  body.android #panel-layer { top: 50px; }
+  body.android #panel-layer { top: 50px; padding: 12px 8px; }
+  body.android .panel { width: 100%; max-width: 100%; max-height: calc(100vh - 120px); }
+  body.android .field label { width: 90px; font-size: 12px; }
+  body.android .field select, body.android .field input[type="number"] { font-size: 12px; }
 
   #content-placeholder { display: none; }
   #bottom-dock { display: none; height: 56px; flex-shrink: 0; background: #f5f6f7; border-top: 1px solid #d5d8dc; align-items: center; justify-content: space-around; padding: 0 4px; }
@@ -87,10 +90,10 @@
   .bm-empty { padding: 32px 16px; text-align: center; color: #999; font-size: 13px; }
 
   /* 设置面板 */
-  .field { display: flex; align-items: center; padding: 10px 16px; gap: 12px; }
-  .field label { width: 140px; font-size: 13px; color: #555; flex-shrink: 0; }
-  .field select, .field input[type="number"] { flex: 1; height: 30px; padding: 0 8px; border: 1px solid #d5d8dc; border-radius: 4px; font-size: 13px; background: #fff; outline: none; }
-  .field input[type="range"] { flex: 1; }
+  .field { display: flex; align-items: center; padding: 10px 16px; gap: 10px; flex-wrap: nowrap; min-width: 0; }
+  .field label { width: 110px; font-size: 13px; color: #555; flex-shrink: 0; }
+  .field select, .field input[type="number"] { flex: 1; min-width: 0; height: 30px; padding: 0 8px; border: 1px solid #d5d8dc; border-radius: 4px; font-size: 13px; background: #fff; outline: none; }
+  .field input[type="range"] { flex: 1; min-width: 0; }
   .field .val { width: 48px; text-align: right; font-size: 12px; color: #666; }
   .hint { padding: 8px 16px 16px; margin: 0; font-size: 12px; color: #999; line-height: 1.5; }
 </style>
