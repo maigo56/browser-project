@@ -235,6 +235,7 @@
     blocks = buildAllBlocks();
     if (!blocks.length) {
       notifyState();
+      if (bridge.onNoContent) { try { bridge.onNoContent(); } catch (e) {} }
       return;
     }
     currentIndex = 0;
