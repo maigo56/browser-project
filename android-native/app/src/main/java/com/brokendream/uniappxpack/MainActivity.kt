@@ -332,13 +332,33 @@ class MainActivity : Activity() {
         }
 
         @JavascriptInterface
+        fun ttsPause() {
+            evalContent("window.__ttsPause && window.__ttsPause();")
+        }
+
+        @JavascriptInterface
         fun ttsStop() {
             evalContent("window.__ttsStop && window.__ttsStop();")
         }
 
         @JavascriptInterface
-        fun ttsSetRate(rate: Float) {
-            ttsRate = rate
+        fun ttsScrollToCurrent() {
+            evalContent("window.__ttsScrollToCurrent && window.__ttsScrollToCurrent();")
+        }
+
+        @JavascriptInterface
+        fun ttsSetRate(rate: Double) {
+            ttsRate = rate.toFloat()
+        }
+
+        @JavascriptInterface
+        fun ttsSetOptions(rate: Double, blockSize: Int, scrollRatio: Double) {
+            ttsRate = rate.toFloat()
+            val json = JSONObject()
+            json.put("rate", rate)
+            json.put("blockSize", blockSize)
+            json.put("scrollRatio", scrollRatio)
+            evalContent("window.__ttsSetOptions && window.__ttsSetOptions(" + json.toString() + ");")
         }
 
         @JavascriptInterface
