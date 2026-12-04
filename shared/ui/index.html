@@ -58,6 +58,11 @@
   body.android #content-placeholder { display: block; flex: 1; min-height: 0; }
   body.android #bottom-dock { display: flex; }
   body.android #panel-layer { top: 50px; padding: 12px 8px; }
+
+  #android-tts-bar { display: none; position: fixed; bottom: 56px; left: 0; right: 0; height: 36px; background: #e8f1fb; border-top: 1px solid #c9def2; align-items: center; justify-content: center; gap: 12px; font-size: 12px; color: #2b5d8a; z-index: 50; }
+  body.android #android-tts-bar.active { display: flex; }
+  #android-tts-bar button { cursor: pointer; padding: 2px 10px; border-radius: 4px; border: 1px solid #b0cfe8; background: #fff; color: #2b5d8a; font-size: 12px; line-height: 1.4; }
+  #android-tts-bar button:active { background: #d8e9fa; }
   body.android .panel { width: 100%; max-width: 100%; max-height: calc(100vh - 120px); }
   body.android .field label { width: 90px; font-size: 12px; }
   body.android .field select, body.android .field input[type="number"] { font-size: 12px; }
@@ -123,6 +128,11 @@
   </div>
 
   <div id="content-placeholder"></div>
+  <div id="android-tts-bar">
+    <span id="android-tts-progress">朗读中 0/0</span>
+    <button id="android-tts-scroll" title="返回当前朗读位置">⌖</button>
+    <button id="android-tts-stop" title="停止朗读">停止</button>
+  </div>
   <div id="bottom-dock">
     <button class="dock-btn" id="dock-back" title="后退">←</button>
     <button class="dock-btn" id="dock-forward" title="前进">→</button>
