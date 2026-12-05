@@ -289,6 +289,15 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun readSettings(): JSONObject {
+        val s = prefs.getString("settings", "{}") ?: "{}"
+        return try { JSONObject(s) } catch (e: Exception) { JSONObject() }
+    }
+
+    private fun writeSettings(obj: JSONObject) {
+        prefs.edit().putString("settings", obj.toString()).apply()
+    }
+
     private fun readBookmarks(): JSONArray {
         val s = prefs.getString("bookmarks", "[]") ?: "[]"
         return try { JSONArray(s) } catch (e: Exception) { JSONArray() }
@@ -466,6 +475,29 @@ class MainActivity : Activity() {
 
         @JavascriptInterface
         fun getBookmarks(): String = readBookmarks().toString()
+
+        @JavascriptInterface
+        fun getSettings(): String = readSettings().toString()
+
+        @JavascriptInterface
+        fun setSettings(json: String?) {
+            if (json.isNullOrBlank()) return
+            try {
+                val obj = JSONObject(json)
+                writeSettings(obj)
+                val rate = obj.optDouble("rate", 1.0).toFloat()
+                ttsRate = Math.max(0.5f, Math.min(2f, rate))
+                val blockSize = obj.optInt("blockSize", 80)
+                val scrollRatio = obj.optDouble("scrollRatio", 0.35)
+                val opts = JSONObject()
+                opts.put("rate", rate.toDouble())
+                opts.put("blockSize", blockSize)
+                opts.put("scrollRatio", scrollRatio)
+                evalContent("window.__ttsSetOptions && window.__ttsSetOptions(" + opts.toString() + ");")
+            } catch (e: Exception) {
+                Log.e("BrowserBridge", "setSettings failed", e)
+            }
+        }
 
         @JavascriptInterface
         fun addBookmark(title: String?, url: String?): String {
