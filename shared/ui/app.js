@@ -453,6 +453,24 @@
 
   btnMenu.addEventListener('click', () => openPanel('settings'));
 
+  // ── 浮窗（仅 Android）──
+  const dockFloat = document.getElementById('dock-float');
+  if (dockFloat) {
+    dockFloat.addEventListener('click', () => {
+      if (typeof shell.startFloatService === 'function') {
+        shell.startFloatService().catch(() => {});
+      } else {
+        toast('当前平台不支持浮窗', 2000);
+      }
+    });
+  }
+
+  if (typeof shell.onFloatError === 'function') {
+    shell.onFloatError((data) => {
+      toast(data && data.message ? data.message : '浮窗启动失败', 3000);
+    });
+  }
+
   // ── TTS 按钮（三态图标，状态条由底部独立视图承载）──
   function updateTtsButton() {
     const dockTts = document.getElementById('dock-tts');
