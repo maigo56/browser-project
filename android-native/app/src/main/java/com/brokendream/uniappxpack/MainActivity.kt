@@ -268,6 +268,12 @@ class MainActivity : Activity() {
         }
         try {
             val svc = Intent(this, FloatService::class.java)
+            val curUrl = if (this::contentWebView.isInitialized) (contentWebView.url ?: "") else ""
+            val curTitle = if (this::contentWebView.isInitialized) (contentWebView.title ?: "") else ""
+            if (curUrl.isNotBlank() && curUrl != "about:blank") {
+                svc.putExtra(FloatService.EXTRA_URL, curUrl)
+                svc.putExtra(FloatService.EXTRA_TITLE, curTitle)
+            }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(svc) else startService(svc)
             evalUi("window.__androidFloatState && window.__androidFloatState(true);")
             moveTaskToBack(true)
@@ -279,6 +285,11 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        try {
+            val hide = Intent(FloatService.ACTION_HIDE_ALL)
+            hide.setPackage(packageName)
+            sendBroadcast(hide)
+        } catch (e: Exception) {}
         if (pendingFloatStart) {
             pendingFloatStart = false
             if (hasOverlayPermission()) {
