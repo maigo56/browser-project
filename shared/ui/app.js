@@ -23,6 +23,8 @@
       (listeners[name] || []).forEach(fn => { try { fn(data); } catch (e) {} });
     }
     function sub(name) { return (fn) => { if (typeof fn === 'function') listeners[name].push(fn); return () => {}; }; }
+    listeners.floatState = listeners.floatState || [];
+    listeners.floatError = listeners.floatError || [];
     function parseTabs(json) { try { return JSON.parse(json) || []; } catch (e) { return []; } }
 
     window.__androidNavState = function (canBack, canFwd) {
@@ -62,6 +64,14 @@
 
     window.__androidTtsState = function (state, index, total) {
       emit('ttsState', { state: state, index: index, total: total });
+    };
+
+    window.__androidFloatState = function (active) {
+      emit('floatState', { active: !!active });
+    };
+
+    window.__androidFloatError = function (msg) {
+      emit('floatError', { message: msg || '浮窗操作失败' });
     };
 
     window.__androidDownloadDone = function (name) {
@@ -104,6 +114,11 @@
       goBack: () => { bridge.goBack(); return Promise.resolve(); },
       goForward: () => { bridge.goForward(); return Promise.resolve(); },
       reload: () => { bridge.reload(); return Promise.resolve(); },
+      startFloatService: () => { try { bridge.startFloatService(); } catch (e) {} return Promise.resolve(); },
+      stopFloatService: () => { try { bridge.stopFloatService(); } catch (e) {} return Promise.resolve(); },
+      isFloatActive: () => { try { return !!bridge.isFloatActive(); } catch (e) { return false; } },
+      onFloatState: sub('floatState'),
+      onFloatError: sub('floatError'),
       getBookmarks: () => { try { return Promise.resolve(JSON.parse(bridge.getBookmarks()) || []); } catch (e) { return Promise.resolve([]); } },
       addBookmark: (bm) => { try { return Promise.resolve(JSON.parse(bridge.addBookmark(bm.title || '', bm.url || '')) || []); } catch (e) { return Promise.resolve([]); } },
       removeBookmark: (idx) => { try { return Promise.resolve(JSON.parse(bridge.removeBookmark(idx)) || []); } catch (e) { return Promise.resolve([]); } },
