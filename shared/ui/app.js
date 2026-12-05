@@ -143,11 +143,31 @@
           try { bridge.ttsSetEngine(opts.voiceName); } catch (e) {}
         }
         try { bridge.ttsSetOptions(ttsRate, ttsBlockSize, ttsScrollRatio); } catch (e) {}
+        if (typeof bridge.setSettings === 'function') {
+          try {
+            bridge.setSettings(JSON.stringify({
+              voiceName: ttsVoiceName,
+              rate: ttsRate,
+              blockSize: ttsBlockSize,
+              scrollRatio: ttsScrollRatio
+            }));
+          } catch (e) {}
+        }
         return Promise.resolve();
       },
       ttsGetOptions: () => {
         let engines = [];
         try { engines = parseEngines(bridge.ttsGetEngines()); } catch (e) {}
+        if (typeof bridge.getSettings === 'function') {
+          try {
+            const saved = JSON.parse(bridge.getSettings()) || {};
+            if (typeof saved.voiceName === 'string' && saved.voiceName) ttsVoiceName = saved.voiceName;
+            if (saved.rate !== undefined) ttsRate = Math.max(0.5, Math.min(2, parseFloat(saved.rate) || 1));
+            if (saved.blockSize !== undefined) ttsBlockSize = Math.max(20, Math.min(500, parseInt(saved.blockSize) || 80));
+            if (saved.scrollRatio !== undefined) ttsScrollRatio = Math.max(0, Math.min(1, parseFloat(saved.scrollRatio) || 0.35));
+          } catch (e) {}
+        }
+        try { bridge.ttsSetOptions(ttsRate, ttsBlockSize, ttsScrollRatio); } catch (e) {}
         return Promise.resolve({
           voiceName: ttsVoiceName,
           rate: ttsRate,
