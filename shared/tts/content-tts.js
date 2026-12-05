@@ -23,6 +23,7 @@
 
   const SKIP_TAGS = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'IFRAME', 'SVG', 'CANVAS', 'TEXTAREA', 'INPUT', 'SELECT']);
   const BLOCK_TAGS = new Set(['P', 'LI', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'BLOCKQUOTE', 'FIGCAPTION', 'TD', 'TH', 'PRE', 'ARTICLE', 'SECTION', 'DD', 'DT', 'ADDRESS', 'SUMMARY', 'DETAILS']);
+  const BLOCK_CONTAINER_TAGS = new Set(['DIV', 'ARTICLE', 'SECTION', 'MAIN', 'ASIDE', 'HEADER', 'FOOTER', 'NAV', 'TD', 'TH', 'LI', 'DD', 'DT', 'FIGURE', 'FORM', 'FIELDSET', 'DETAILS', 'SUMMARY']);
 
   function ensureOverlay() {
     if (overlayRoot && document.body.contains(overlayRoot)) return overlayRoot;
@@ -49,7 +50,7 @@
     for (const r of rects) {
       if (r.width === 0 && r.height === 0) continue;
       const el = document.createElement('div');
-      el.style.cssText = 'position:absolute;pointer-events:none;background:rgba(255,220,0,0.35);border-radius:2px;';
+      el.style.cssText = 'position:absolute;pointer-events:none;background:rgba(255,220,0,0.25);border-radius:2px;';
       el.style.left = (r.left + sx) + 'px';
       el.style.top = (r.top + sy) + 'px';
       el.style.width = r.width + 'px';
@@ -81,7 +82,14 @@
       if (BLOCK_TAGS.has(el.tagName)) return el;
       el = el.parentElement;
     }
-    return document.body;
+    // 兜底：不返回 body（否则整页变成一块巨大高亮，盖住所有文字），
+    // 而是向上找最近的块级容器；实在没有就用父元素。
+    let p = node.parentElement;
+    while (p && p !== document.body) {
+      if (BLOCK_CONTAINER_TAGS.has(p.tagName)) return p;
+      p = p.parentElement;
+    }
+    return node.parentElement || document.body;
   }
 
   function collectBlocks() {
