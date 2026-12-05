@@ -13,6 +13,7 @@ import android.content.IntentFilter
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.provider.Settings
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.util.Log
@@ -47,6 +48,7 @@ class MainActivity : Activity() {
     private val ttsBarHeightDp = 36
 
     private val prefs by lazy { getSharedPreferences("browser", MODE_PRIVATE) }
+    private var pendingFloatStart = false
     private val pendingDownloads = java.util.concurrent.ConcurrentHashMap<Long, String>()
 
     private val downloadReceiver = object : BroadcastReceiver() {
@@ -244,6 +246,46 @@ class MainActivity : Activity() {
         if (ttsReady) {
             val enginesJson = buildEnginesJson()
             evalUi("window.__androidTtsEngines && window.__androidTtsEngines(" + JSONObject.quote(enginesJson) + ");")
+        }
+    }
+
+    private fun hasOverlayPermission(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            Settings.canDrawOverlays(this)
+        } else true
+    }
+
+    private fun doStartFloat() {
+        if (!hasOverlayPermission()) {
+            pendingFloatStart = true
+            try {
+                val intent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + packageName))
+                startActivity(intent)
+            } catch (e: Exception) {
+                Log.e("BrowserBridge", "open overlay settings failed", e)
+            }
+            return
+        }
+        try {
+            val svc = Intent(this, FloatService::class.java)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(svc) else startService(svc)
+            evalUi("window.__androidFloatState && window.__androidFloatState(true);")
+            moveTaskToBack(true)
+        } catch (e: Exception) {
+            Log.e("BrowserBridge", "start float service failed", e)
+            evalUi("window.__androidFloatError && window.__androidFloatError('浮窗启动失败');")
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (pendingFloatStart) {
+            pendingFloatStart = false
+            if (hasOverlayPermission()) {
+                doStartFloat()
+            } else {
+                evalUi("window.__androidFloatError && window.__androidFloatError('未授予悬浮窗权限');")
+            }
         }
     }
 
@@ -457,6 +499,24 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun setOverlayActive(active: Boolean) {
             runOnUiThread { uiOverlayActive = active }
+        }
+
+        @JavascriptInterface
+        fun startFloatService() {
+            runOnUiThread { doStartFloat() }
+        }
+
+        @JavascriptInterface
+        fun stopFloatService() {
+            runOnUiThread {
+                try { stopService(Intent(this@MainActivity, FloatService::class.java)) } catch (e: Exception) {}
+                evalUi("window.__androidFloatState && window.__androidFloatState(false);")
+            }
+        }
+
+        @JavascriptInterface
+        fun isFloatActive(): Boolean {
+            return false
         }
 
         @JavascriptInterface
