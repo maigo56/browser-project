@@ -193,6 +193,7 @@ class FloatService : Service() {
     }
 
     private fun hideCard() {
+        try { tts?.stop() } catch (e: Exception) {}
         cardWebView?.let { try { it.destroy() } catch (e: Exception) {} }
         cardWebView = null
         cardView?.let { try { wm.removeView(it) } catch (e: Exception) {} }
@@ -343,10 +344,7 @@ class FloatService : Service() {
         cardWebView?.post {
             cardWebView?.evaluateJavascript("window.__androidTtsState = function(s,i,t){ if(window.__cardTtsStateCb) window.__cardTtsStateCb(s,i,t); };", null)
         }
-        wv.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
-            override fun onViewAttachedToWindow(v: View?) {}
-            override fun onViewDetachedFromWindow(v: View?) { try { tts?.stop() } catch (e: Exception) {} }
-        })
+
 
         wv.webViewClient = object : WebViewClient() {
             override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
