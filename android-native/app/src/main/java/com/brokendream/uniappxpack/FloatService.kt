@@ -47,6 +47,8 @@ class FloatService : Service() {
     private var tts: android.speech.tts.TextToSpeech? = null
     @Volatile private var ttsReady = false
     @Volatile private var ttsRate = 1.0f
+    private var cardTtsBtn: TextView? = null
+    @Volatile private var cardTtsState: String = "idle"
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -131,9 +133,15 @@ class FloatService : Service() {
         fun setRate(rate: Double) { ttsRate = rate.toFloat() }
         @android.webkit.JavascriptInterface
         fun onStateChanged(state: String?, index: Int, total: Int) {
-            val s = org.json.JSONObject.quote(state ?: "idle")
-            cardWebView?.post {
-                cardWebView?.evaluateJavascript("window.__androidTtsState && window.__androidTtsState($s, $index, $total);", null)
+            val st = state ?: "idle"
+            cardTtsState = st
+            runOnUiThread {
+                val b = cardTtsBtn ?: return@runOnUiThread
+                when (st) {
+                    "reading" -> b.text = "⏸"
+                    "paused" -> b.text = "▶"
+                    else -> b.text = "🔊"
+                }
             }
         }
     }
@@ -194,6 +202,8 @@ class FloatService : Service() {
 
     private fun hideCard() {
         try { tts?.stop() } catch (e: Exception) {}
+        cardTtsBtn = null
+        cardTtsState = "idle"
         cardWebView?.let { try { it.destroy() } catch (e: Exception) {} }
         cardWebView = null
         cardView?.let { try { wm.removeView(it) } catch (e: Exception) {} }
@@ -331,18 +341,14 @@ class FloatService : Service() {
             gravity = Gravity.CENTER
         }
         addrBar.addView(ttsBtn, LinearLayout.LayoutParams(dp(36), dp(36)))
-        var cardTtsState = "idle"
+        cardTtsBtn = ttsBtn
+        cardTtsState = "idle"
         ttsBtn.setOnClickListener {
-            if (cardTtsState == "idle") {
-                wv.evaluateJavascript("window.__ttsStart && window.__ttsStart();", null)
-            } else if (cardTtsState == "reading") {
-                wv.evaluateJavascript("window.__ttsPause && window.__ttsPause();", null)
-            } else if (cardTtsState == "paused") {
-                wv.evaluateJavascript("window.__ttsStart && window.__ttsStart();", null)
+            when (cardTtsState) {
+                "reading" -> wv.evaluateJavascript("window.__ttsPause && window.__ttsPause();", null)
+                "paused" -> wv.evaluateJavascript("window.__ttsStart && window.__ttsStart();", null)
+                else -> wv.evaluateJavascript("window.__ttsStart && window.__ttsStart();", null)
             }
-        }
-        cardWebView?.post {
-            cardWebView?.evaluateJavascript("window.__androidTtsState = function(s,i,t){ if(window.__cardTtsStateCb) window.__cardTtsStateCb(s,i,t); };", null)
         }
 
 
