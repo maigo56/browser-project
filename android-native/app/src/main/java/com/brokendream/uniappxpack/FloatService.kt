@@ -44,6 +44,9 @@ class FloatService : Service() {
     private var cardWebView: WebView? = null
     private var lastUrl: String = "about:blank"
     private var lastTitle: String = "浮窗浏览器"
+    private var tts: android.speech.tts.TextToSpeech? = null
+    @Volatile private var ttsReady = false
+    @Volatile private var ttsRate = 1.0f
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -81,7 +84,58 @@ class FloatService : Service() {
             @Suppress("DEPRECATION")
             registerReceiver(receiver, f)
         }
+        initTts()
         showBall()
+    }
+
+    private fun initTts() {
+        try { tts?.shutdown() } catch (e: Exception) {}
+        tts = android.speech.tts.TextToSpeech(this) { status ->
+            ttsReady = (status == android.speech.tts.TextToSpeech.SUCCESS)
+            Log.d("FloatService", "TTS init status=$status ready=$ttsReady")
+            if (ttsReady) {
+                try { tts?.language = java.util.Locale.CHINA } catch (e: Exception) {}
+                tts?.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
+                    override fun onStart(utteranceId: String?) {}
+                    override fun onDone(utteranceId: String?) {
+                        if (utteranceId != null) {
+                            val j = org.json.JSONObject.quote(utteranceId)
+                            cardWebView?.post { cardWebView?.evaluateJavascript("window.__ttsOnDone && window.__ttsOnDone($j);", null) }
+                        }
+                    }
+                    @Deprecated("Deprecated in Java")
+                    override fun onError(utteranceId: String?) {
+                        if (utteranceId != null) {
+                            val j = org.json.JSONObject.quote(utteranceId)
+                            cardWebView?.post { cardWebView?.evaluateJavascript("window.__ttsOnDone && window.__ttsOnDone($j);", null) }
+                        }
+                    }
+                })
+            }
+        }
+    }
+
+    inner class TtsBridge {
+        @android.webkit.JavascriptInterface
+        fun speak(text: String?, utteranceId: String?) {
+            if (text.isNullOrBlank() || utteranceId.isNullOrBlank() || !ttsReady) return
+            try {
+                tts?.setSpeechRate(ttsRate)
+                val p = android.os.Bundle()
+                tts?.speak(text, android.speech.tts.TextToSpeech.QUEUE_FLUSH, p, utteranceId)
+            } catch (e: Exception) {}
+        }
+        @android.webkit.JavascriptInterface
+        fun stop() { try { tts?.stop() } catch (e: Exception) {} }
+        @android.webkit.JavascriptInterface
+        fun setRate(rate: Double) { ttsRate = rate.toFloat() }
+        @android.webkit.JavascriptInterface
+        fun onStateChanged(state: String?, index: Int, total: Int) {
+            val s = org.json.JSONObject.quote(state ?: "idle")
+            cardWebView?.post {
+                cardWebView?.evaluateJavascript("window.__androidTtsState && window.__androidTtsState($s, $index, $total);", null)
+            }
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -196,6 +250,7 @@ class FloatService : Service() {
         ws.useWideViewPort = true
         ws.loadWithOverviewMode = true
         cardWebView = wv
+        wv.addJavascriptInterface(TtsBridge(), "TtsBridge")
         root.addView(wv, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
 
         val bh = dp(44)
@@ -269,6 +324,30 @@ class FloatService : Service() {
         ilp.setMargins(dp(4), 0, dp(4), 0)
         addrBar.addView(input, ilp)
 
+        val ttsBtn = TextView(this).apply {
+            text = "🔊"
+            textSize = 16f
+            gravity = Gravity.CENTER
+        }
+        addrBar.addView(ttsBtn, LinearLayout.LayoutParams(dp(36), dp(36)))
+        var cardTtsState = "idle"
+        ttsBtn.setOnClickListener {
+            if (cardTtsState == "idle") {
+                wv.evaluateJavascript("window.__ttsStart && window.__ttsStart();", null)
+            } else if (cardTtsState == "reading") {
+                wv.evaluateJavascript("window.__ttsPause && window.__ttsPause();", null)
+            } else if (cardTtsState == "paused") {
+                wv.evaluateJavascript("window.__ttsStart && window.__ttsStart();", null)
+            }
+        }
+        cardWebView?.post {
+            cardWebView?.evaluateJavascript("window.__androidTtsState = function(s,i,t){ if(window.__cardTtsStateCb) window.__cardTtsStateCb(s,i,t); };", null)
+        }
+        wv.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View?) {}
+            override fun onViewDetachedFromWindow(v: View?) { try { tts?.stop() } catch (e: Exception) {} }
+        })
+
         wv.webViewClient = object : WebViewClient() {
             override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
                 super.onPageStarted(view, url, favicon)
@@ -277,6 +356,12 @@ class FloatService : Service() {
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
                 updateFloatNav(backBtn, fwdBtn, wv)
+                try {
+                    val js = assets.open("shared/tts/content-tts.js").bufferedReader().use { it.readText() }
+                    wv.evaluateJavascript(js, null)
+                } catch (e: Exception) {
+                    Log.e("FloatService", "inject tts failed", e)
+                }
                 if (!url.isNullOrBlank() && url != "about:blank") {
                     lastUrl = url
                     if (!input.hasFocus()) input.setText(url)
@@ -424,6 +509,9 @@ class FloatService : Service() {
     }
 
     override fun onDestroy() {
+        try { tts?.stop(); tts?.shutdown() } catch (e: Exception) {}
+        tts = null
+        ttsReady = false
         try { unregisterReceiver(receiver) } catch (e: Exception) {}
         hideAll()
         super.onDestroy()
