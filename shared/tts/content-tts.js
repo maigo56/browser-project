@@ -41,10 +41,33 @@
     highlightEls = [];
   }
 
+  function rectContains(a, b) {
+    return a.left <= b.left + 0.5 && a.top <= b.top + 0.5 && a.right >= b.right - 0.5 && a.bottom >= b.bottom - 0.5;
+  }
+
+  function filterNestedRects(rects) {
+    const arr = Array.from(rects).filter(r => r.width > 0 || r.height > 0);
+    const out = [];
+    for (let i = 0; i < arr.length; i++) {
+      const r = arr[i];
+      let keep = true;
+      for (let j = 0; j < arr.length; j++) {
+        if (i === j) continue;
+        const o = arr[j];
+        if (rectContains(r, o) && (r.width > o.width + 1 || r.height > o.height + 1)) {
+          keep = false;
+          break;
+        }
+      }
+      if (keep) out.push(r);
+    }
+    return out;
+  }
+
   function drawHighlight(range) {
     clearHighlight();
     const root = ensureOverlay();
-    const rects = range.getClientRects();
+    const rects = filterNestedRects(range.getClientRects());
     const sx = window.scrollX;
     const sy = window.scrollY;
     for (const r of rects) {
