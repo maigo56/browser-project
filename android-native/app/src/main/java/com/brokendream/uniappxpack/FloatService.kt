@@ -135,8 +135,8 @@ class FloatService : Service() {
         fun onStateChanged(state: String?, index: Int, total: Int) {
             val st = state ?: "idle"
             cardTtsState = st
-            runOnUiThread {
-                val b = cardTtsBtn ?: return@runOnUiThread
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                val b = cardTtsBtn ?: return@post
                 when (st) {
                     "reading" -> b.text = "⏸"
                     "paused" -> b.text = "▶"
