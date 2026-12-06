@@ -117,6 +117,11 @@ class FloatService : Service() {
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
+    private fun updateFloatNav(back: TextView, fwd: TextView, wv: WebView) {
+        back.alpha = if (wv.canGoBack()) 1f else 0.35f
+        fwd.alpha = if (wv.canGoForward()) 1f else 0.35f
+    }
+
     private fun overlayType(): Int = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
         WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
     else
@@ -190,10 +195,8 @@ class FloatService : Service() {
         ws.domStorageEnabled = true
         ws.useWideViewPort = true
         ws.loadWithOverviewMode = true
-        wv.webViewClient = WebViewClient()
-        wv.loadUrl(lastUrl)
-        root.addView(wv, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         cardWebView = wv
+        root.addView(wv, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
 
         val bh = dp(44)
         val bar = LinearLayout(this)
@@ -224,6 +227,91 @@ class FloatService : Service() {
         addBtn("展开") { openMain(); hideAll() }
         addBtn("✕") { hideAll() }
         root.addView(bar, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, bh, Gravity.TOP))
+
+        val addrH = dp(40)
+        val addrBar = LinearLayout(this)
+        addrBar.orientation = LinearLayout.HORIZONTAL
+        addrBar.setBackgroundColor(Color.WHITE)
+        addrBar.gravity = Gravity.CENTER_VERTICAL
+        addrBar.setPadding(dp(4), 0, dp(4), 0)
+
+        val backBtn = TextView(this).apply {
+            text = "←"
+            textSize = 16f
+            setTextColor(Color.parseColor("#555555"))
+            gravity = Gravity.CENTER
+        }
+        val fwdBtn = TextView(this).apply {
+            text = "→"
+            textSize = 16f
+            setTextColor(Color.parseColor("#555555"))
+            gravity = Gravity.CENTER
+        }
+        val refreshBtn = TextView(this).apply {
+            text = "↻"
+            textSize = 16f
+            setTextColor(Color.parseColor("#555555"))
+            gravity = Gravity.CENTER
+        }
+        val input = android.widget.EditText(this).apply {
+            hint = "输入网址或搜索"
+            textSize = 13f
+            setSingleLine(true)
+            setBackgroundColor(Color.parseColor("#F0F5F6F7"))
+            setPadding(dp(10), 0, dp(10), 0)
+            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_GO
+        }
+
+        addrBar.addView(backBtn, LinearLayout.LayoutParams(dp(36), dp(36)))
+        addrBar.addView(fwdBtn, LinearLayout.LayoutParams(dp(36), dp(36)))
+        addrBar.addView(refreshBtn, LinearLayout.LayoutParams(dp(36), dp(36)))
+        val ilp = LinearLayout.LayoutParams(0, dp(32), 1f)
+        ilp.setMargins(dp(4), 0, dp(4), 0)
+        addrBar.addView(input, ilp)
+
+        wv.webViewClient = object : WebViewClient() {
+            override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                super.onPageStarted(view, url, favicon)
+                updateFloatNav(backBtn, fwdBtn, wv)
+            }
+            override fun onPageFinished(view: WebView?, url: String?) {
+                super.onPageFinished(view, url)
+                updateFloatNav(backBtn, fwdBtn, wv)
+                if (!url.isNullOrBlank() && url != "about:blank") {
+                    lastUrl = url
+                    if (!input.hasFocus()) input.setText(url)
+                }
+            }
+            override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
+                super.doUpdateVisitedHistory(view, url, isReload)
+                updateFloatNav(backBtn, fwdBtn, wv)
+            }
+        }
+
+        backBtn.setOnClickListener { if (wv.canGoBack()) wv.goBack() }
+        fwdBtn.setOnClickListener { if (wv.canGoForward()) wv.goForward() }
+        refreshBtn.setOnClickListener { wv.reload() }
+        input.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_GO) {
+                val raw = input.text.toString().trim()
+                if (raw.isNotEmpty()) {
+                    var u = raw
+                    if (!u.startsWith("http://") && !u.startsWith("https://") && !u.startsWith("about:") && !u.startsWith("file:")) {
+                        u = if (u.contains(".") && !u.contains(" ")) "https://$u" else "https://www.baidu.com/s?wd=${android.net.Uri.encode(u)}"
+                    }
+                    wv.loadUrl(u)
+                }
+                true
+            } else false
+        }
+
+        if (!lastUrl.isNullOrBlank() && lastUrl != "about:blank") input.setText(lastUrl)
+        updateFloatNav(backBtn, fwdBtn, wv)
+        wv.loadUrl(lastUrl)
+
+        val addrLp = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, addrH, Gravity.TOP)
+        addrLp.topMargin = bh
+        root.addView(addrBar, addrLp)
 
         val p = WindowManager.LayoutParams(
             cw, ch, overlayType(),
