@@ -57,7 +57,7 @@
   body.android #progress-bar { bottom: -1px; }
   body.android #content-placeholder { display: block; flex: 1; min-height: 0; }
   body.android #bottom-dock { display: flex; }
-  body.android #panel-layer { top: 50px; padding: 12px 8px; }
+  body.android #panel-layer { top: 50px; padding: 12px 24px; }
 
   #android-tts-bar { display: none; position: fixed; bottom: 56px; left: 0; right: 0; height: 36px; background: #e8f1fb; border-top: 1px solid #c9def2; align-items: center; justify-content: center; gap: 12px; font-size: 12px; color: #2b5d8a; z-index: 50; }
   body.android #android-tts-bar.active { display: flex; }
@@ -78,7 +78,7 @@
   .dock-btn:disabled { color: #bbb; }
 
   /* ── 弹层区：默认隐藏，由 app.js 打开时显示并调用 setUiHeight ── */
-  #panel-layer { position: absolute; top: 80px; left: 0; right: 0; bottom: 0; display: flex; align-items: flex-start; justify-content: center; padding: 24px 0; background: rgba(0,0,0,0.18); }
+  #panel-layer { position: absolute; top: 80px; left: 0; right: 0; bottom: 0; display: flex; align-items: flex-start; justify-content: center; padding: 24px 0; background: rgba(0,0,0,0.18); z-index: 100; }
   #panel-layer.hidden { display: none; }
 
   .panel { width: 560px; max-width: calc(100vw - 32px); max-height: calc(100vh - 140px); background: #fff; border-radius: 10px; box-shadow: 0 8px 32px rgba(0,0,0,0.2); display: flex; flex-direction: column; overflow: hidden; }
