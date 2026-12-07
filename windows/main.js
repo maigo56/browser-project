@@ -315,6 +315,10 @@ function attachShortcutHandler(wc) {
 }
 
 function createTab(url) {
+  // 从无标签状态恢复时，把 uiView 高度收回顶栏，让网页层正常显示
+  if (tabs.length === 0) {
+    setUiHeight(TOP_UI_HEIGHT);
+  }
   const id = nextTabId++;
   const view = new WebContentsView({
     webPreferences: {
@@ -414,6 +418,12 @@ function closeTab(id) {
       activeTabId = null;
       notifyTabs();
       notifyNavState();
+      // 无标签时让 uiView 覆盖整个窗口：点击任何区域焦点都在 UI 层，
+      // uiView 的 before-input-event 才能接管 Ctrl+T 等快捷键。
+      if (mainWindow) {
+        const [, h] = mainWindow.getContentSize();
+        setUiHeight(h);
+      }
       setTimeout(() => { try { if (uiView) uiView.webContents.focus(); } catch (e) {} }, 0);
     }
   } else {
@@ -483,6 +493,10 @@ ipcMain.handle('tab:create', (e, url) => createTab(url));
 ipcMain.handle('tab:switch', (e, id) => switchTab(id));
 ipcMain.handle('tab:close', (e, id) => closeTab(id));
 ipcMain.handle('tab:navigate', (e, url) => {
+  if (activeTabId === null) {
+    createTab(url);
+    return;
+  }
   const tab = tabs.find(t => t.id === activeTabId);
   if (tab) tab.view.webContents.loadURL(url).catch(() => {});
 });
