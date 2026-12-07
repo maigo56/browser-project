@@ -409,4 +409,35 @@ document.addEventListener('click', (e) => {
   });
 }, true);
 
+// ── 快捷键：网页层的 before-input-event 对 Ctrl+T/W 等按键不可靠
+// （被 Chromium 默认处理提前消费），改用 renderer 层 keydown + preventDefault + IPC。
+document.addEventListener('keydown', (e) => {
+  const ctrl = e.ctrlKey || e.metaKey;
+  const alt = e.altKey;
+  const k = (e.key || '').toLowerCase();
+
+  if (ctrl && !e.shiftKey && !alt && k === 't') {
+    e.preventDefault();
+    ipcRenderer.send('shortcut:key', 'new-tab');
+  } else if (ctrl && !e.shiftKey && !alt && k === 'w') {
+    e.preventDefault();
+    ipcRenderer.send('shortcut:key', 'close-tab');
+  } else if (ctrl && !e.shiftKey && !alt && k === 'l') {
+    e.preventDefault();
+    ipcRenderer.send('shortcut:key', 'focus-address');
+  } else if ((ctrl && !e.shiftKey && !alt && k === 'r') || (!ctrl && !alt && k === 'f5')) {
+    e.preventDefault();
+    ipcRenderer.send('shortcut:key', 'reload');
+  } else if (ctrl && k === 'tab') {
+    e.preventDefault();
+    ipcRenderer.send('shortcut:key', e.shiftKey ? 'prev-tab' : 'next-tab');
+  } else if (alt && e.key === 'ArrowLeft') {
+    e.preventDefault();
+    ipcRenderer.send('shortcut:key', 'back');
+  } else if (alt && e.key === 'ArrowRight') {
+    e.preventDefault();
+    ipcRenderer.send('shortcut:key', 'forward');
+  }
+}, true);
+
 ipcRenderer.send('tts:ready');
