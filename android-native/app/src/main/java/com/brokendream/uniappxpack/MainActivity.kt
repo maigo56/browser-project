@@ -34,18 +34,27 @@ import org.json.JSONObject
 import java.util.Locale
 
 class MainActivity : Activity() {
-    private lateinit var contentWebView: WebView
+    private lateinit var rootView: FrameLayout
+    private lateinit var tabContainer: FrameLayout
     private lateinit var uiWebView: WebView
 
     private val topBarHeightDp = 50
     private val bottomDockHeightDp = 56
+    private val ttsBarHeightDp = 36
+
+    private class Tab(val id: Int, var title: String, var url: String, val webView: WebView)
+
+    private val tabs = mutableListOf<Tab>()
+    private var activeTabId: Int = -1
+    private var nextTabId: Int = 1
+    private val MAX_CLOSED_TABS = 10
 
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private var ttsRate: Float = 1.0f
+    private var lastUtteranceSource: WebView? = null
     @Volatile private var uiOverlayActive = false
     @Volatile private var ttsBarActive = false
-    private val ttsBarHeightDp = 36
 
     private val prefs by lazy { getSharedPreferences("browser", MODE_PRIVATE) }
     private var pendingFloatStart = false
@@ -61,64 +70,24 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun getActiveTab(): Tab? = tabs.find { it.id == activeTabId }
+    private fun getActiveWebView(): WebView? = getActiveTab()?.webView
+    private fun findTabByWebView(wv: WebView): Tab? = tabs.find { it.webView == wv }
+
     @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        val root = FrameLayout(this)
+        rootView = FrameLayout(this)
 
-        contentWebView = WebView(this)
-        val cs: WebSettings = contentWebView.settings
-        cs.javaScriptEnabled = true
-        cs.domStorageEnabled = true
-        cs.useWideViewPort = true
-        cs.loadWithOverviewMode = true
-        cs.setSupportZoom(false)
-        cs.builtInZoomControls = false
-        cs.allowFileAccess = true
-        cs.allowContentAccess = true
-        cs.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-        contentWebView.webChromeClient = object : WebChromeClient() {
-            override fun onReceivedTitle(view: WebView, title: String?) {
-                super.onReceivedTitle(view, title)
-                pushPageInfo()
-            }
-            override fun onConsoleMessage(msg: ConsoleMessage): Boolean {
-                Log.d("BrowserBridge", "[content] " + msg.message())
-                return true
-            }
-        }
-        contentWebView.setBackgroundColor(Color.WHITE)
-        contentWebView.webViewClient = object : WebViewClient() {
-            override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
-                super.onPageStarted(view, url, favicon)
-                pushNavState()
-                pushPageInfo()
-                evalContent("window.__ttsStop && window.__ttsStop();")
-            }
-            override fun onPageFinished(view: WebView, url: String?) {
-                super.onPageFinished(view, url)
-                pushNavState()
-                pushPageInfo()
-                injectTtsScript()
-            }
-            override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
-                super.doUpdateVisitedHistory(view, url, isReload)
-                pushNavState()
-                pushPageInfo()
-            }
-            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = false
-        }
-
-        contentWebView.addJavascriptInterface(TtsBridge(), "TtsBridge")
-
-        val contentParams = FrameLayout.LayoutParams(
+        tabContainer = FrameLayout(this)
+        val containerParams = FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT,
             FrameLayout.LayoutParams.MATCH_PARENT
         )
-        contentParams.topMargin = dp(topBarHeightDp)
-        contentParams.bottomMargin = dp(bottomDockHeightDp)
-        root.addView(contentWebView, contentParams)
+        containerParams.topMargin = dp(topBarHeightDp)
+        containerParams.bottomMargin = dp(bottomDockHeightDp)
+        rootView.addView(tabContainer, containerParams)
 
         uiWebView = WebView(this)
         val us: WebSettings = uiWebView.settings
@@ -138,16 +107,13 @@ class MainActivity : Activity() {
         uiWebView.webViewClient = WebViewClient()
         uiWebView.loadUrl("file:///android_asset/shared/ui/index.html")
 
-        val uiParams = FrameLayout.LayoutParams(
+        rootView.addView(uiWebView, FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT,
             FrameLayout.LayoutParams.MATCH_PARENT
-        )
-        root.addView(uiWebView, uiParams)
+        ))
 
-        setContentView(root)
+        setContentView(rootView)
 
-        // UI 层是全屏透明的，会拦截中间网页区域的触摸。
-        // 这里把中间区域的触摸转发给 contentWebView，让网页能正常点击和滚动。
         uiWebView.setOnTouchListener { v, event ->
             if (uiOverlayActive) return@setOnTouchListener false
             val topPx = dp(topBarHeightDp).toFloat()
@@ -158,36 +124,14 @@ class MainActivity : Activity() {
             if (y <= topPx || y >= h - dockPx - ttsBarPx) {
                 false
             } else {
-                val forwarded = MotionEvent.obtain(event)
-                forwarded.offsetLocation(0f, -topPx)
-                contentWebView.dispatchTouchEvent(forwarded)
-                forwarded.recycle()
+                val wv = getActiveWebView()
+                if (wv != null) {
+                    val forwarded = MotionEvent.obtain(event)
+                    forwarded.offsetLocation(0f, -topPx)
+                    wv.dispatchTouchEvent(forwarded)
+                    forwarded.recycle()
+                }
                 true
-            }
-        }
-
-        contentWebView.setDownloadListener { url, userAgent, contentDisposition, mimetype, contentLength ->
-            Log.d("BrowserBridge", "download start: " + url)
-            if (url.startsWith("blob:") || url.startsWith("data:")) {
-                val kind = if (url.startsWith("blob:")) "blob" else "data"
-                val kindJson = JSONObject.quote(kind)
-                evalUi("window.__androidDownloadBlocked && window.__androidDownloadBlocked($kindJson);")
-                return@setDownloadListener
-            }
-            try {
-                val fileName = URLUtil.guessFileName(url, contentDisposition, mimetype)
-                val request = DownloadManager.Request(Uri.parse(url))
-                if (!mimetype.isNullOrBlank()) request.setMimeType(mimetype)
-                if (!userAgent.isNullOrBlank()) request.addRequestHeader("User-Agent", userAgent)
-                request.setTitle(fileName)
-                request.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                request.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName)
-                val dm = getSystemService(DOWNLOAD_SERVICE) as DownloadManager
-                val id = dm.enqueue(request)
-                pendingDownloads[id] = fileName
-                Log.d("BrowserBridge", "download enqueued: " + fileName)
-            } catch (e: Exception) {
-                Log.e("BrowserBridge", "download failed", e)
             }
         }
 
@@ -203,41 +147,243 @@ class MainActivity : Activity() {
             Log.e("BrowserBridge", "register download receiver failed", e)
         }
 
-        contentWebView.loadUrl("about:blank")
-
+        createTab("")
         initTts(null)
     }
 
-    private fun initTts(enginePkg: String?) {
-        try {
-            tts?.stop()
-            tts?.shutdown()
-        } catch (e: Exception) {}
-        tts = if (enginePkg != null) {
-            TextToSpeech(this, { status -> onTtsInit(status) }, enginePkg)
-        } else {
-            TextToSpeech(this, { status -> onTtsInit(status) })
+    @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
+    private fun createWebView(): WebView {
+        val wv = WebView(this)
+        val cs = wv.settings
+        cs.javaScriptEnabled = true
+        cs.domStorageEnabled = true
+        cs.useWideViewPort = true
+        cs.loadWithOverviewMode = true
+        cs.setSupportZoom(false)
+        cs.builtInZoomControls = false
+        cs.allowFileAccess = true
+        cs.allowContentAccess = true
+        cs.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+        wv.setBackgroundColor(Color.WHITE)
+        wv.addJavascriptInterface(TtsBridge(wv), "TtsBridge")
+
+        wv.webChromeClient = object : WebChromeClient() {
+            override fun onReceivedTitle(view: WebView, title: String?) {
+                super.onReceivedTitle(view, title)
+                val tab = findTabByWebView(view) ?: return
+                tab.title = title ?: ""
+                if (view == getActiveWebView()) pushPageInfo(view)
+                notifyTabs()
+            }
+            override fun onConsoleMessage(msg: ConsoleMessage): Boolean {
+                Log.d("BrowserBridge", "[content] " + msg.message())
+                return true
+            }
         }
+        wv.webViewClient = object : WebViewClient() {
+            override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
+                super.onPageStarted(view, url, favicon)
+                val tab = findTabByWebView(view) ?: return
+                if (!url.isNullOrBlank()) tab.url = url
+                if (view == getActiveWebView()) {
+                    pushNavState(view)
+                    pushPageInfo(view)
+                    view.evaluateJavascript("window.__ttsStop && window.__ttsStop();", null)
+                }
+                notifyTabs()
+            }
+            override fun onPageFinished(view: WebView, url: String?) {
+                super.onPageFinished(view, url)
+                val tab = findTabByWebView(view) ?: return
+                if (!url.isNullOrBlank()) tab.url = url
+                if (view == getActiveWebView()) {
+                    pushNavState(view)
+                    pushPageInfo(view)
+                }
+                injectTtsScript(view)
+                notifyTabs()
+            }
+            override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
+                super.doUpdateVisitedHistory(view, url, isReload)
+                val tab = findTabByWebView(view) ?: return
+                if (!url.isNullOrBlank()) tab.url = url
+                if (view == getActiveWebView()) {
+                    pushNavState(view)
+                    pushPageInfo(view)
+                }
+                notifyTabs()
+            }
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = false
+        }
+        wv.setDownloadListener { url, userAgent, contentDisposition, mimetype, _ ->
+            onDownloadRequested(url, userAgent, contentDisposition, mimetype)
+        }
+        return wv
+    }
+
+    private fun onDownloadRequested(url: String?, userAgent: String?, contentDisposition: String?, mimetype: String?) {
+        Log.d("BrowserBridge", "download start: " + url)
+        if (url.isNullOrBlank()) return
+        if (url.startsWith("blob:") || url.startsWith("data:")) {
+            val kind = if (url.startsWith("blob:")) "blob" else "data"
+            val kindJson = JSONObject.quote(kind)
+            evalUi("window.__androidDownloadBlocked && window.__androidDownloadBlocked($kindJson);")
+            return
+        }
+        try {
+            val fileName = URLUtil.guessFileName(url, contentDisposition, mimetype)
+            val request = DownloadManager.Request(Uri.parse(url))
+            if (!mimetype.isNullOrBlank()) request.setMimeType(mimetype)
+            if (!userAgent.isNullOrBlank()) request.addRequestHeader("User-Agent", userAgent)
+            request.setTitle(fileName)
+            request.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+            request.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName)
+            val dm = getSystemService(DOWNLOAD_SERVICE) as DownloadManager
+            val id = dm.enqueue(request)
+            pendingDownloads[id] = fileName
+            Log.d("BrowserBridge", "download enqueued: " + fileName)
+        } catch (e: Exception) {
+            Log.e("BrowserBridge", "download failed", e)
+        }
+    }
+
+    private fun createTab(url: String?): Int {
+        val id = nextTabId++
+        val wv = createWebView()
+        wv.visibility = View.GONE
+        tabContainer.addView(wv, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT
+        ))
+        val tab = Tab(id, "新标签页", url ?: "", wv)
+        tabs.add(tab)
+        wv.loadUrl(url?.takeIf { it.isNotBlank() } ?: "about:blank")
+        switchTab(id)
+        return id
+    }
+
+    private fun switchTab(id: Int) {
+        if (id == activeTabId) return
+        getActiveWebView()?.let { wv ->
+            wv.visibility = View.GONE
+            wv.evaluateJavascript("window.__ttsPause && window.__ttsPause();", null)
+        }
+        activeTabId = id
+        val tab = getActiveTab()
+        if (tab != null) {
+            tab.webView.visibility = View.VISIBLE
+            pushNavState(tab.webView)
+            pushPageInfo(tab.webView)
+        } else {
+            evalUi("window.__androidNavState && window.__androidNavState(false,false);")
+            evalUi("window.__androidUrlChanged && window.__androidUrlChanged('');")
+            evalUi("window.__androidTitleChanged && window.__androidTitleChanged('');")
+        }
+        notifyTabs()
+    }
+
+    private fun closeTab(id: Int) {
+        val idx = tabs.indexOfFirst { it.id == id }
+        if (idx < 0) return
+        val tab = tabs[idx]
+        recordClosedTab(tab.url, tab.title)
+        try { tabContainer.removeView(tab.webView) } catch (e: Exception) {}
+        try { tab.webView.destroy() } catch (e: Exception) {}
+        tabs.removeAt(idx)
+        if (activeTabId == id) {
+            if (tabs.isEmpty()) {
+                activeTabId = -1
+                evalUi("window.__androidNavState && window.__androidNavState(false,false);")
+                evalUi("window.__androidUrlChanged && window.__androidUrlChanged('');")
+                evalUi("window.__androidTitleChanged && window.__androidTitleChanged('');")
+            } else {
+                val nextIdx = minOf(idx, tabs.size - 1)
+                activeTabId = -1
+                switchTab(tabs[nextIdx].id)
+            }
+        }
+        notifyTabs()
+    }
+
+    private fun notifyTabs() {
+        val json = getTabListJson()
+        evalUi("window.__androidTabsUpdated && window.__androidTabsUpdated(" + JSONObject.quote(json) + ");")
+    }
+
+    private fun getTabListJson(): String {
+        val arr = JSONArray()
+        for (tab in tabs) {
+            val obj = JSONObject()
+            obj.put("id", tab.id)
+            obj.put("title", if (tab.title.isBlank()) "新标签页" else tab.title)
+            obj.put("url", tab.url)
+            obj.put("active", tab.id == activeTabId)
+            arr.put(obj)
+        }
+        return arr.toString()
+    }
+
+    private fun readClosedTabs(): JSONArray {
+        val s = prefs.getString("closed_tabs", "[]") ?: "[]"
+        return try { JSONArray(s) } catch (e: Exception) { JSONArray() }
+    }
+
+    private fun writeClosedTabs(arr: JSONArray) {
+        prefs.edit().putString("closed_tabs", arr.toString()).apply()
+    }
+
+    private fun recordClosedTab(url: String, title: String) {
+        if (url.isBlank() || url == "about:blank") return
+        val arr = readClosedTabs()
+        val obj = JSONObject()
+        obj.put("url", url)
+        obj.put("title", title)
+        obj.put("closedAt", System.currentTimeMillis())
+        val newArr = JSONArray()
+        newArr.put(obj)
+        val keep = minOf(arr.length(), MAX_CLOSED_TABS - 1)
+        for (i in 0 until keep) newArr.put(arr.get(i))
+        writeClosedTabs(newArr)
+    }
+
+    private fun reopenClosedTab(): Boolean {
+        val arr = readClosedTabs()
+        if (arr.length() == 0) return false
+        val first = arr.optJSONObject(0) ?: return false
+        val url = first.optString("url", "")
+        if (url.isBlank()) return false
+        val newArr = JSONArray()
+        for (i in 1 until arr.length()) newArr.put(arr.get(i))
+        writeClosedTabs(newArr)
+        createTab(url)
+        return true
+    }
+
+    private fun initTts(enginePkg: String?) {
+        try { tts?.stop(); tts?.shutdown() } catch (e: Exception) {}
+        tts = if (enginePkg != null) TextToSpeech(this, { status -> onTtsInit(status) }, enginePkg)
+              else TextToSpeech(this, { status -> onTtsInit(status) })
     }
 
     private fun onTtsInit(status: Int) {
         ttsReady = (status == TextToSpeech.SUCCESS)
         Log.d("BrowserBridge", "TTS init status=$status ready=$ttsReady")
         if (ttsReady) {
-            try {
-                tts?.language = Locale.CHINA
-            } catch (e: Exception) {}
+            applySavedTtsRate()
+            try { tts?.language = Locale.CHINA } catch (e: Exception) {}
             tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(utteranceId: String?) {}
                 override fun onDone(utteranceId: String?) {
-                    if (utteranceId != null) {
-                        evalContent("window.__ttsOnDone && window.__ttsOnDone(" + JSONObject.quote(utteranceId) + ");")
+                    val src = lastUtteranceSource
+                    if (utteranceId != null && src != null) {
+                        src.post { src.evaluateJavascript("window.__ttsOnDone && window.__ttsOnDone(" + JSONObject.quote(utteranceId) + ");", null) }
                     }
                 }
                 @Deprecated("Deprecated in Java")
                 override fun onError(utteranceId: String?) {
-                    if (utteranceId != null) {
-                        evalContent("window.__ttsOnDone && window.__ttsOnDone(" + JSONObject.quote(utteranceId) + ");")
+                    val src = lastUtteranceSource
+                    if (utteranceId != null && src != null) {
+                        src.post { src.evaluateJavascript("window.__ttsOnDone && window.__ttsOnDone(" + JSONObject.quote(utteranceId) + ");", null) }
                     }
                 }
             })
@@ -249,10 +395,15 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun applySavedTtsRate() {
+        try {
+            val obj = readSettings()
+            if (obj.has("rate")) ttsRate = Math.max(0.5f, Math.min(2f, obj.optDouble("rate", 1.0).toFloat()))
+        } catch (e: Exception) {}
+    }
+
     private fun hasOverlayPermission(): Boolean {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            Settings.canDrawOverlays(this)
-        } else true
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) Settings.canDrawOverlays(this) else true
     }
 
     private fun doStartFloat() {
@@ -268,8 +419,9 @@ class MainActivity : Activity() {
         }
         try {
             val svc = Intent(this, FloatService::class.java)
-            val curUrl = if (this::contentWebView.isInitialized) (contentWebView.url ?: "") else ""
-            val curTitle = if (this::contentWebView.isInitialized) (contentWebView.title ?: "") else ""
+            val tab = getActiveTab()
+            val curUrl = tab?.url ?: ""
+            val curTitle = tab?.title ?: ""
             if (curUrl.isNotBlank() && curUrl != "about:blank") {
                 svc.putExtra(FloatService.EXTRA_URL, curUrl)
                 svc.putExtra(FloatService.EXTRA_TITLE, curTitle)
@@ -292,11 +444,8 @@ class MainActivity : Activity() {
         } catch (e: Exception) {}
         if (pendingFloatStart) {
             pendingFloatStart = false
-            if (hasOverlayPermission()) {
-                doStartFloat()
-            } else {
-                evalUi("window.__androidFloatError && window.__androidFloatError('未授予悬浮窗权限');")
-            }
+            if (hasOverlayPermission()) doStartFloat()
+            else evalUi("window.__androidFloatError && window.__androidFloatError('未授予悬浮窗权限');")
         }
     }
 
@@ -332,15 +481,15 @@ class MainActivity : Activity() {
         return arr.toString()
     }
 
-    private fun evalContent(js: String) {
-        if (!this::contentWebView.isInitialized) return
-        contentWebView.post { contentWebView.evaluateJavascript(js, null) }
+    private fun evalActiveContent(js: String) {
+        val wv = getActiveWebView() ?: return
+        wv.post { wv.evaluateJavascript(js, null) }
     }
 
-    private fun injectTtsScript() {
+    private fun injectTtsScript(target: WebView) {
         try {
             val js = assets.open("shared/tts/content-tts.js").bufferedReader().use { it.readText() }
-            evalContent(js)
+            target.post { target.evaluateJavascript(js, null) }
             Log.d("BrowserBridge", "inject tts script ok, size=" + js.length)
         } catch (e: Exception) {
             Log.e("BrowserBridge", "inject tts script failed", e)
@@ -348,9 +497,7 @@ class MainActivity : Activity() {
     }
 
     private fun dp(v: Int): Int = TypedValue.applyDimension(
-        TypedValue.COMPLEX_UNIT_DIP,
-        v.toFloat(),
-        resources.displayMetrics
+        TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), resources.displayMetrics
     ).toInt()
 
     private fun evalUi(js: String) {
@@ -358,23 +505,22 @@ class MainActivity : Activity() {
         uiWebView.post { uiWebView.evaluateJavascript(js, null) }
     }
 
-    private fun pushNavState() {
-        val cb = if (this::contentWebView.isInitialized) contentWebView.canGoBack() else false
-        val cf = if (this::contentWebView.isInitialized) contentWebView.canGoForward() else false
-        evalUi("window.__androidNavState && window.__androidNavState($cb,$cf);")
+    private fun pushNavState(source: WebView?) {
+        if (source == null || source != getActiveWebView()) return
+        evalUi("window.__androidNavState && window.__androidNavState(${source.canGoBack()},${source.canGoForward()});")
     }
 
-    private fun pushPageInfo() {
-        if (!this::contentWebView.isInitialized) return
-        val url = contentWebView.url ?: ""
-        val title = contentWebView.title ?: ""
+    private fun pushPageInfo(source: WebView?) {
+        if (source == null || source != getActiveWebView()) return
+        val url = source.url ?: ""
+        val title = source.title ?: ""
         val urlJson = JSONObject.quote(url)
         val titleJson = JSONObject.quote(title)
         evalUi("window.__androidUrlChanged && window.__androidUrlChanged($urlJson);")
         evalUi("window.__androidTitleChanged && window.__androidTitleChanged($titleJson);")
     }
 
-    inner class TtsBridge {
+    inner class TtsBridge(private val sourceView: WebView) {
         @JavascriptInterface
         fun speak(text: String?, utteranceId: String?) {
             if (text.isNullOrBlank() || utteranceId.isNullOrBlank()) return
@@ -382,11 +528,11 @@ class MainActivity : Activity() {
                 Log.d("BrowserBridge", "TtsBridge.speak ignored: not ready")
                 return
             }
+            lastUtteranceSource = sourceView
             runOnUiThread {
                 try {
                     tts?.setSpeechRate(ttsRate)
-                    val params = android.os.Bundle()
-                    tts?.speak(text, TextToSpeech.QUEUE_FLUSH, params, utteranceId)
+                    tts?.speak(text, TextToSpeech.QUEUE_FLUSH, android.os.Bundle(), utteranceId)
                 } catch (e: Exception) {
                     Log.e("BrowserBridge", "speak failed", e)
                 }
@@ -394,19 +540,13 @@ class MainActivity : Activity() {
         }
 
         @JavascriptInterface
-        fun stop() {
-            runOnUiThread { try { tts?.stop() } catch (e: Exception) {} }
-        }
+        fun stop() { runOnUiThread { try { tts?.stop() } catch (e: Exception) {} } }
 
         @JavascriptInterface
-        fun setRate(rate: Double) {
-            ttsRate = rate.toFloat()
-        }
+        fun setRate(rate: Double) { ttsRate = rate.toFloat() }
 
         @JavascriptInterface
-        fun onNoContent() {
-            evalUi("window.__androidTtsNoContent && window.__androidTtsNoContent();")
-        }
+        fun onNoContent() { evalUi("window.__androidTtsNoContent && window.__androidTtsNoContent();") }
 
         @JavascriptInterface
         fun onStateChanged(state: String?, index: Int, total: Int) {
@@ -420,69 +560,78 @@ class MainActivity : Activity() {
         fun navigate(url: String?) {
             Log.d("BrowserBridge", "navigate called: $url")
             if (url.isNullOrBlank()) return
-            contentWebView.post {
-                try {
-                    contentWebView.loadUrl(url)
-                    Log.d("BrowserBridge", "loadUrl dispatched: $url")
-                } catch (e: Exception) {
-                    Log.e("BrowserBridge", "loadUrl failed", e)
-                    evalUi("window.__androidError && window.__androidError('navigate 失败：'+${JSONObject.quote(e.message ?: "未知")});")
+            val wv = getActiveWebView()
+            if (wv != null) {
+                wv.post {
+                    try {
+                        wv.loadUrl(url)
+                        Log.d("BrowserBridge", "loadUrl dispatched: $url")
+                    } catch (e: Exception) {
+                        Log.e("BrowserBridge", "loadUrl failed", e)
+                        evalUi("window.__androidError && window.__androidError('navigate 失败：'+" + JSONObject.quote(e.message ?: "未知") + ");")
+                    }
                 }
+            } else {
+                createTab(url)
             }
         }
 
         @JavascriptInterface
         fun goBack() {
-            contentWebView.post { if (contentWebView.canGoBack()) contentWebView.goBack() }
-        }
-
-        // 下面这些同步方法必须回到 UI 线程访问 WebView，
-        // 否则会在 WebView 的 JS 调用线程抛 IllegalStateException。
-        private fun onUiSync(block: () -> Unit) {
-            runOnUiThread(block)
+            val wv = getActiveWebView() ?: return
+            wv.post { if (wv.canGoBack()) wv.goBack() }
         }
 
         @JavascriptInterface
         fun goForward() {
-            contentWebView.post { if (contentWebView.canGoForward()) contentWebView.goForward() }
+            val wv = getActiveWebView() ?: return
+            wv.post { if (wv.canGoForward()) wv.goForward() }
         }
 
         @JavascriptInterface
         fun reload() {
-            contentWebView.post { contentWebView.reload() }
+            val wv = getActiveWebView() ?: return
+            wv.post { wv.reload() }
         }
 
         @JavascriptInterface
-        fun canGoBack(): Boolean = false
+        fun canGoBack(): Boolean = getActiveWebView()?.canGoBack() ?: false
 
         @JavascriptInterface
-        fun canGoForward(): Boolean = false
+        fun canGoForward(): Boolean = getActiveWebView()?.canGoForward() ?: false
 
         @JavascriptInterface
-        fun getCurrentUrl(): String = ""
+        fun getCurrentUrl(): String = getActiveWebView()?.url ?: ""
 
         @JavascriptInterface
-        fun getCurrentTitle(): String = ""
-
-        // 安卓端只有一个网页视图，标签 UI 隐藏，
-        // 直接返回空数组；地址栏和导航按钮状态由 __androidNavState / __androidUrlChanged 推送。
-        @JavascriptInterface
-        fun getTabList(): String = "[]"
+        fun getCurrentTitle(): String = getActiveWebView()?.title ?: ""
 
         @JavascriptInterface
-        fun moveToBack() {
-            runOnUiThread { moveTaskToBack(true) }
-        }
+        fun getTabList(): String = getTabListJson()
 
         @JavascriptInterface
-        fun finishApp() {
-            runOnUiThread { finish() }
-        }
+        fun jsCreateTab(url: String?): Int = createTab(url)
 
         @JavascriptInterface
-        fun openDownloadFolder() {
-            // 安卓下载目录由系统 Downloads 管理，先留空实现，后续版本补
-        }
+        fun jsSwitchTab(id: Int) { switchTab(id) }
+
+        @JavascriptInterface
+        fun jsCloseTab(id: Int) { closeTab(id) }
+
+        @JavascriptInterface
+        fun reopenClosedTab(): Boolean = this@MainActivity.reopenClosedTab()
+
+        @JavascriptInterface
+        fun getClosedTabs(): String = readClosedTabs().toString()
+
+        @JavascriptInterface
+        fun moveToBack() { runOnUiThread { moveTaskToBack(true) } }
+
+        @JavascriptInterface
+        fun finishApp() { runOnUiThread { finish() } }
+
+        @JavascriptInterface
+        fun openDownloadFolder() {}
 
         @JavascriptInterface
         fun getBookmarks(): String = readBookmarks().toString()
@@ -504,7 +653,7 @@ class MainActivity : Activity() {
                 opts.put("rate", rate.toDouble())
                 opts.put("blockSize", blockSize)
                 opts.put("scrollRatio", scrollRatio)
-                evalContent("window.__ttsSetOptions && window.__ttsSetOptions(" + opts.toString() + ");")
+                evalActiveContent("window.__ttsSetOptions && window.__ttsSetOptions(" + opts.toString() + ");")
             } catch (e: Exception) {
                 Log.e("BrowserBridge", "setSettings failed", e)
             }
@@ -515,9 +664,7 @@ class MainActivity : Activity() {
             if (url.isNullOrBlank()) return readBookmarks().toString()
             val arr = readBookmarks()
             for (i in 0 until arr.length()) {
-                try {
-                    if (arr.getJSONObject(i).optString("url") == url) return arr.toString()
-                } catch (e: Exception) {}
+                try { if (arr.getJSONObject(i).optString("url") == url) return arr.toString() } catch (e: Exception) {}
             }
             val obj = JSONObject()
             obj.put("title", title ?: url)
@@ -532,22 +679,16 @@ class MainActivity : Activity() {
             val arr = readBookmarks()
             if (index < 0 || index >= arr.length()) return arr.toString()
             val newArr = JSONArray()
-            for (i in 0 until arr.length()) {
-                if (i != index) newArr.put(arr.get(i))
-            }
+            for (i in 0 until arr.length()) if (i != index) newArr.put(arr.get(i))
             writeBookmarks(newArr)
             return newArr.toString()
         }
 
         @JavascriptInterface
-        fun setOverlayActive(active: Boolean) {
-            runOnUiThread { uiOverlayActive = active }
-        }
+        fun setOverlayActive(active: Boolean) { runOnUiThread { uiOverlayActive = active } }
 
         @JavascriptInterface
-        fun startFloatService() {
-            runOnUiThread { doStartFloat() }
-        }
+        fun startFloatService() { runOnUiThread { doStartFloat() } }
 
         @JavascriptInterface
         fun stopFloatService() {
@@ -558,39 +699,25 @@ class MainActivity : Activity() {
         }
 
         @JavascriptInterface
-        fun isFloatActive(): Boolean {
-            return false
-        }
+        fun isFloatActive(): Boolean = false
 
         @JavascriptInterface
-        fun setTtsBarActive(active: Boolean) {
-            runOnUiThread { ttsBarActive = active }
-        }
+        fun setTtsBarActive(active: Boolean) { runOnUiThread { ttsBarActive = active } }
 
         @JavascriptInterface
-        fun ttsStart() {
-            evalContent("window.__ttsStart && window.__ttsStart();")
-        }
+        fun ttsStart() { evalActiveContent("window.__ttsStart && window.__ttsStart();") }
 
         @JavascriptInterface
-        fun ttsPause() {
-            evalContent("window.__ttsPause && window.__ttsPause();")
-        }
+        fun ttsPause() { evalActiveContent("window.__ttsPause && window.__ttsPause();") }
 
         @JavascriptInterface
-        fun ttsStop() {
-            evalContent("window.__ttsStop && window.__ttsStop();")
-        }
+        fun ttsStop() { evalActiveContent("window.__ttsStop && window.__ttsStop();") }
 
         @JavascriptInterface
-        fun ttsScrollToCurrent() {
-            evalContent("window.__ttsScrollToCurrent && window.__ttsScrollToCurrent();")
-        }
+        fun ttsScrollToCurrent() { evalActiveContent("window.__ttsScrollToCurrent && window.__ttsScrollToCurrent();") }
 
         @JavascriptInterface
-        fun ttsSetRate(rate: Double) {
-            ttsRate = rate.toFloat()
-        }
+        fun ttsSetRate(rate: Double) { ttsRate = rate.toFloat() }
 
         @JavascriptInterface
         fun ttsSetOptions(rate: Double, blockSize: Int, scrollRatio: Double) {
@@ -599,16 +726,14 @@ class MainActivity : Activity() {
             json.put("rate", rate)
             json.put("blockSize", blockSize)
             json.put("scrollRatio", scrollRatio)
-            evalContent("window.__ttsSetOptions && window.__ttsSetOptions(" + json.toString() + ");")
+            evalActiveContent("window.__ttsSetOptions && window.__ttsSetOptions(" + json.toString() + ");")
         }
 
         @JavascriptInterface
         fun ttsGetEngines(): String = buildEnginesJson()
 
         @JavascriptInterface
-        fun ttsSetEngine(packageName: String?) {
-            runOnUiThread { initTts(packageName) }
-        }
+        fun ttsSetEngine(packageName: String?) { runOnUiThread { initTts(packageName) } }
 
         @JavascriptInterface
         fun ttsCurrentEngine(): String = try { tts?.defaultEngine ?: "" } catch (e: Exception) { "" }
@@ -616,11 +741,8 @@ class MainActivity : Activity() {
 
     @Suppress("DEPRECATION")
     override fun onBackPressed() {
-        if (this::contentWebView.isInitialized && contentWebView.canGoBack()) {
-            contentWebView.goBack()
-        } else {
-            super.onBackPressed()
-        }
+        val wv = getActiveWebView()
+        if (wv != null && wv.canGoBack()) wv.goBack() else super.onBackPressed()
     }
 
     override fun onDestroy() {
@@ -628,7 +750,10 @@ class MainActivity : Activity() {
         try { tts?.stop(); tts?.shutdown() } catch (e: Exception) {}
         tts = null
         ttsReady = false
-        if (this::contentWebView.isInitialized) contentWebView.destroy()
+        for (tab in tabs) {
+            try { tab.webView.destroy() } catch (e: Exception) {}
+        }
+        tabs.clear()
         if (this::uiWebView.isInitialized) uiWebView.destroy()
         super.onDestroy()
     }
