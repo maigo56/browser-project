@@ -366,8 +366,6 @@ function createTab(url) {
     try { view.webContents.send('tts:set-options', ttsOptions); } catch (e) {}
   });
 
-  attachShortcutHandler(view.webContents);
-
   const target = url && url.trim() ? url : 'about:blank';
   view.webContents.loadURL(target).catch(() => {});
 
@@ -391,7 +389,7 @@ function switchTab(id) {
   layoutViews();
   notifyTabs();
   notifyNavState();
-  try { tab.view.webContents.focus(); } catch (e) {}
+  setTimeout(() => { try { tab.view.webContents.focus(); } catch (e) {} }, 0);
 }
 
 function closeTab(id) {
@@ -412,7 +410,7 @@ function closeTab(id) {
       activeTabId = null;
       notifyTabs();
       notifyNavState();
-      try { if (uiView) uiView.webContents.focus(); } catch (e) {}
+      setTimeout(() => { try { if (uiView) uiView.webContents.focus(); } catch (e) {} }, 0);
     }
   } else {
     notifyTabs();
@@ -427,6 +425,48 @@ ipcMain.on('win:toggle-maximize', () => {
   else mainWindow.maximize();
 });
 ipcMain.on('win:close', () => { if (mainWindow) mainWindow.close(); });
+
+// ── IPC：网页层快捷键（web-preload.js 发来）──
+ipcMain.on('shortcut:key', (e, action) => {
+  switch (action) {
+    case 'new-tab':
+      createTab('');
+      sendToUi('shortcut:focus-address');
+      break;
+    case 'close-tab':
+      if (activeTabId !== null) closeTab(activeTabId);
+      break;
+    case 'focus-address':
+      sendToUi('shortcut:focus-address');
+      break;
+    case 'reload': {
+      const tab = tabs.find(t => t.id === activeTabId);
+      if (tab) tab.view.webContents.reload();
+      break;
+    }
+    case 'next-tab':
+    case 'prev-tab': {
+      if (tabs.length >= 2) {
+        const idx = tabs.findIndex(t => t.id === activeTabId);
+        let next = action === 'prev-tab' ? idx - 1 : idx + 1;
+        if (next < 0) next = tabs.length - 1;
+        if (next >= tabs.length) next = 0;
+        switchTab(tabs[next].id);
+      }
+      break;
+    }
+    case 'back': {
+      const tab = tabs.find(t => t.id === activeTabId);
+      if (tab && tab.view.webContents.canGoBack()) tab.view.webContents.goBack();
+      break;
+    }
+    case 'forward': {
+      const tab = tabs.find(t => t.id === activeTabId);
+      if (tab && tab.view.webContents.canGoForward()) tab.view.webContents.goForward();
+      break;
+    }
+  }
+});
 
 // ── IPC：UI 高度（弹层用） ──
 ipcMain.handle('ui:set-height', (e, h) => setUiHeight(h));
