@@ -416,7 +416,13 @@ document.addEventListener('keydown', (e) => {
   const alt = e.altKey;
   const k = (e.key || '').toLowerCase();
 
-  if (ctrl && !e.shiftKey && !alt && k === 't') {
+  if (ctrl && e.shiftKey && !alt && k === 't') {
+    e.preventDefault();
+    ipcRenderer.send('shortcut:key', 'reopen-tab');
+  } else if (ctrl && !e.shiftKey && !alt && /^[1-9]$/.test(e.key || '')) {
+    e.preventDefault();
+    ipcRenderer.send('shortcut:key', 'jump-tab-' + e.key);
+  } else if (ctrl && !e.shiftKey && !alt && k === 't') {
     e.preventDefault();
     ipcRenderer.send('shortcut:key', 'new-tab');
   } else if (ctrl && !e.shiftKey && !alt && k === 'w') {
