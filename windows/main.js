@@ -126,6 +126,8 @@ let tabs = [];
 let activeTabId = null;
 let nextTabId = 1;
 let currentUiHeight = TOP_UI_HEIGHT;
+let closedTabs = [];
+const MAX_CLOSED_TABS = 10;
 let ttsOptions = { voiceName: '', rate: 1, blockSize: 80, scrollRatio: 0.35 };
 loadTtsOptions();
 let ttsVoices = [];
@@ -267,6 +269,13 @@ function notifyProgress(state, tabId) {
   sendToUi('tab:progress', { state, tabId });
 }
 
+function reopenClosedTab() {
+  if (closedTabs.length === 0) return;
+  const last = closedTabs.pop();
+  createTab(last.url);
+  if (uiView) { try { uiView.webContents.focus(); } catch (e) {} }
+}
+
 function attachShortcutHandler(wc) {
   wc.on('before-input-event', (event, input) => {
     if (input.type !== 'keyDown') return;
@@ -275,7 +284,14 @@ function attachShortcutHandler(wc) {
     const key = (input.key || '').toLowerCase();
     let handled = false;
 
-    if (ctrl && !input.shift && !alt && key === 't') {
+    if (ctrl && input.shift && !alt && key === 't') {
+      reopenClosedTab();
+      handled = true;
+    } else if (ctrl && !input.shift && !alt && /^[1-9]$/.test(key)) {
+      const n = parseInt(key, 10);
+      if (tabs.length >= n) switchTab(tabs[n - 1].id);
+      handled = true;
+    } else if (ctrl && !input.shift && !alt && key === 't') {
       createTab('');
       if (uiView) { try { uiView.webContents.focus(); } catch (e) {} }
       sendToUi('shortcut:focus-address');
@@ -404,6 +420,10 @@ function closeTab(id) {
   const idx = tabs.findIndex(t => t.id === id);
   if (idx === -1) return;
   const tab = tabs[idx];
+  if (tab.url && tab.url !== 'about:blank') {
+    closedTabs.push({ url: tab.url, title: tab.title || '' });
+    if (closedTabs.length > MAX_CLOSED_TABS) closedTabs.shift();
+  }
   if (mainWindow) {
     try { mainWindow.contentView.removeChildView(tab.view); } catch (e) {}
   }
@@ -442,7 +462,15 @@ ipcMain.on('win:close', () => { if (mainWindow) mainWindow.close(); });
 
 // ── IPC：网页层快捷键（web-preload.js 发来）──
 ipcMain.on('shortcut:key', (e, action) => {
+  if (typeof action === 'string' && action.startsWith('jump-tab-')) {
+    const n = parseInt(action.substring('jump-tab-'.length), 10);
+    if (n >= 1 && n <= 9 && tabs.length >= n) switchTab(tabs[n - 1].id);
+    return;
+  }
   switch (action) {
+    case 'reopen-tab':
+      reopenClosedTab();
+      break;
     case 'new-tab':
       createTab('');
       if (uiView) { try { uiView.webContents.focus(); } catch (e) {} }
