@@ -156,6 +156,7 @@ function createWindow() {
     uiView.setBackgroundColor('#00000000');
   }
   mainWindow.contentView.addChildView(uiView);
+  attachShortcutHandler(uiView.webContents);
 
   // 底部朗读状态条：独立于 UI 层，只在朗读激活时出现
   ttsBarView = new WebContentsView({
@@ -264,6 +265,50 @@ function notifyProgress(state, tabId) {
   sendToUi('tab:progress', { state, tabId });
 }
 
+function attachShortcutHandler(wc) {
+  wc.on('before-input-event', (event, input) => {
+    if (input.type !== 'keyDown') return;
+    const ctrl = input.control || input.meta;
+    const alt = input.alt;
+    const key = (input.key || '').toLowerCase();
+    let handled = false;
+
+    if (ctrl && !input.shift && !alt && key === 't') {
+      createTab('');
+      handled = true;
+    } else if (ctrl && !input.shift && !alt && key === 'w') {
+      if (activeTabId !== null) closeTab(activeTabId);
+      handled = true;
+    } else if (ctrl && !input.shift && !alt && key === 'l') {
+      sendToUi('shortcut:focus-address');
+      handled = true;
+    } else if (ctrl && !input.shift && !alt && (key === 'r' || key === 'f5')) {
+      const tab = tabs.find(t => t.id === activeTabId);
+      if (tab) tab.view.webContents.reload();
+      handled = true;
+    } else if (ctrl && key === 'tab') {
+      if (tabs.length >= 2) {
+        const idx = tabs.findIndex(t => t.id === activeTabId);
+        let next = input.shift ? idx - 1 : idx + 1;
+        if (next < 0) next = tabs.length - 1;
+        if (next >= tabs.length) next = 0;
+        switchTab(tabs[next].id);
+      }
+      handled = true;
+    } else if (alt && key === 'arrowleft') {
+      const tab = tabs.find(t => t.id === activeTabId);
+      if (tab && tab.view.webContents.canGoBack()) tab.view.webContents.goBack();
+      handled = true;
+    } else if (alt && key === 'arrowright') {
+      const tab = tabs.find(t => t.id === activeTabId);
+      if (tab && tab.view.webContents.canGoForward()) tab.view.webContents.goForward();
+      handled = true;
+    }
+
+    if (handled) event.preventDefault();
+  });
+}
+
 function createTab(url) {
   const id = nextTabId++;
   const view = new WebContentsView({
@@ -319,6 +364,8 @@ function createTab(url) {
     if (id === activeTabId) { notifyProgress('done', id); notifyNavState(); }
     try { view.webContents.send('tts:set-options', ttsOptions); } catch (e) {}
   });
+
+  attachShortcutHandler(view.webContents);
 
   const target = url && url.trim() ? url : 'about:blank';
   view.webContents.loadURL(target).catch(() => {});
