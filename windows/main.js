@@ -188,6 +188,8 @@ function createWindow() {
   uiView.webContents.on('did-finish-load', () => {
     if (tabs.length === 0) createTab('');
   });
+
+  attachShortcutHandler(mainWindow.webContents);
 }
 
 function layoutViews() {
@@ -275,12 +277,14 @@ function attachShortcutHandler(wc) {
 
     if (ctrl && !input.shift && !alt && key === 't') {
       createTab('');
+      if (uiView) { try { uiView.webContents.focus(); } catch (e) {} }
       sendToUi('shortcut:focus-address');
       handled = true;
     } else if (ctrl && !input.shift && !alt && key === 'w') {
       if (activeTabId !== null) closeTab(activeTabId);
       handled = true;
     } else if (ctrl && !input.shift && !alt && key === 'l') {
+      if (uiView) { try { uiView.webContents.focus(); } catch (e) {} }
       sendToUi('shortcut:focus-address');
       handled = true;
     } else if (ctrl && !input.shift && !alt && (key === 'r' || key === 'f5')) {
@@ -431,12 +435,14 @@ ipcMain.on('shortcut:key', (e, action) => {
   switch (action) {
     case 'new-tab':
       createTab('');
+      if (uiView) { try { uiView.webContents.focus(); } catch (e) {} }
       sendToUi('shortcut:focus-address');
       break;
     case 'close-tab':
       if (activeTabId !== null) closeTab(activeTabId);
       break;
     case 'focus-address':
+      if (uiView) { try { uiView.webContents.focus(); } catch (e) {} }
       sendToUi('shortcut:focus-address');
       break;
     case 'reload': {
