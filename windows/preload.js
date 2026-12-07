@@ -53,6 +53,13 @@ contextBridge.exposeInMainWorld('browserShell', {
     return () => ipcRenderer.removeListener('tab:progress', listener);
   },
 
+  onShortcutFocusAddress: (callback) => {
+    if (typeof callback !== 'function') return () => {};
+    const listener = () => callback();
+    ipcRenderer.on('shortcut:focus-address', listener);
+    return () => ipcRenderer.removeListener('shortcut:focus-address', listener);
+  },
+
   onDownloadDone: (callback) => {
     if (typeof callback !== 'function') return () => {};
     const listener = (_event, info) => callback(info);
