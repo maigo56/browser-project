@@ -327,6 +327,13 @@
   navForward.addEventListener('click', () => shell.goForward().catch(() => {}));
   navReload.addEventListener('click', () => shell.reload().catch(() => {}));
 
+  if (typeof shell.onShortcutFocusAddress === 'function') {
+    shell.onShortcutFocusAddress(() => {
+      addrInput.focus();
+      addrInput.select();
+    });
+  }
+
   navBack.disabled = true;
   navForward.disabled = true;
 
