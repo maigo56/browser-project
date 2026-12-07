@@ -49,6 +49,7 @@ class FloatService : Service() {
     @Volatile private var ttsRate = 1.0f
     private var cardTtsBtn: TextView? = null
     @Volatile private var cardTtsState: String = "idle"
+    private val prefs by lazy { getSharedPreferences("browser", MODE_PRIVATE) }
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -96,6 +97,7 @@ class FloatService : Service() {
             ttsReady = (status == android.speech.tts.TextToSpeech.SUCCESS)
             Log.d("FloatService", "TTS init status=$status ready=$ttsReady")
             if (ttsReady) {
+                applySavedTtsRate()
                 try { tts?.language = java.util.Locale.CHINA } catch (e: Exception) {}
                 tts?.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
                     override fun onStart(utteranceId: String?) {}
@@ -115,6 +117,24 @@ class FloatService : Service() {
                 })
             }
         }
+    }
+
+    private fun applySavedTtsRate() {
+        try {
+            val s = prefs.getString("settings", "{}") ?: "{}"
+            val obj = org.json.JSONObject(s)
+            if (obj.has("rate")) {
+                ttsRate = Math.max(0.5f, Math.min(2f, obj.optDouble("rate", 1.0).toFloat()))
+            }
+        } catch (e: Exception) {}
+    }
+
+    private fun readSettingsForJs(): org.json.JSONObject? {
+        return try {
+            val s = prefs.getString("settings", "{}") ?: "{}"
+            val obj = org.json.JSONObject(s)
+            if (obj.length() == 0) null else obj
+        } catch (e: Exception) { null }
     }
 
     inner class TtsBridge {
@@ -362,7 +382,9 @@ class FloatService : Service() {
                 updateFloatNav(backBtn, fwdBtn, wv)
                 try {
                     val js = assets.open("shared/tts/content-tts.js").bufferedReader().use { it.readText() }
-                    wv.evaluateJavascript(js, null)
+                    val opts = readSettingsForJs()
+                    val full = if (opts != null) js + "\n;window.__ttsSetOptions && window.__ttsSetOptions(" + opts.toString() + ");" else js
+                    wv.evaluateJavascript(full, null)
                 } catch (e: Exception) {
                     Log.e("FloatService", "inject tts failed", e)
                 }
