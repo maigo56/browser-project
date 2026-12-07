@@ -624,6 +624,59 @@
     androidTtsStopBtn.addEventListener('click', () => shell.ttsStop().catch(() => {}));
   }
 
+  // ── Windows 端键盘快捷键 ──
+  // Android WebView 没有物理键盘，跳过
+  if (!/Android/i.test(navigator.userAgent)) {
+    document.addEventListener('keydown', (e) => {
+      const ctrl = e.ctrlKey || e.metaKey;
+      const alt = e.altKey;
+      const k = (e.key || '').toLowerCase();
+
+      if (ctrl && !e.shiftKey && !alt && k === 't') {
+        e.preventDefault();
+        shell.createTab('').catch(() => {});
+        return;
+      }
+      if (ctrl && !e.shiftKey && !alt && k === 'w') {
+        e.preventDefault();
+        const active = lastTabs.find(t => t.active);
+        if (active) shell.closeTab(active.id).catch(() => {});
+        return;
+      }
+      if (ctrl && !e.shiftKey && !alt && k === 'l') {
+        e.preventDefault();
+        addrInput.focus();
+        addrInput.select();
+        return;
+      }
+      if ((ctrl && !e.shiftKey && !alt && k === 'r') || e.key === 'F5') {
+        e.preventDefault();
+        shell.reload().catch(() => {});
+        return;
+      }
+      if (ctrl && e.key === 'Tab') {
+        e.preventDefault();
+        if (lastTabs.length < 2) return;
+        const idx = lastTabs.findIndex(t => t.active);
+        let next = e.shiftKey ? idx - 1 : idx + 1;
+        if (next < 0) next = lastTabs.length - 1;
+        if (next >= lastTabs.length) next = 0;
+        shell.switchTab(lastTabs[next].id).catch(() => {});
+        return;
+      }
+      if (alt && e.key === 'ArrowLeft') {
+        e.preventDefault();
+        shell.goBack().catch(() => {});
+        return;
+      }
+      if (alt && e.key === 'ArrowRight') {
+        e.preventDefault();
+        shell.goForward().catch(() => {});
+        return;
+      }
+    });
+  }
+
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && panelOpen) closePanel();
   });
