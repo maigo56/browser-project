@@ -275,6 +275,7 @@ function attachShortcutHandler(wc) {
 
     if (ctrl && !input.shift && !alt && key === 't') {
       createTab('');
+      sendToUi('shortcut:focus-address');
       handled = true;
     } else if (ctrl && !input.shift && !alt && key === 'w') {
       if (activeTabId !== null) closeTab(activeTabId);
@@ -390,6 +391,7 @@ function switchTab(id) {
   layoutViews();
   notifyTabs();
   notifyNavState();
+  try { tab.view.webContents.focus(); } catch (e) {}
 }
 
 function closeTab(id) {
@@ -410,6 +412,7 @@ function closeTab(id) {
       activeTabId = null;
       notifyTabs();
       notifyNavState();
+      try { if (uiView) uiView.webContents.focus(); } catch (e) {}
     }
   } else {
     notifyTabs();
