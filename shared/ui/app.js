@@ -15,7 +15,13 @@
     ttsSetOptions: noop, ttsGetOptions: () => Promise.resolve({ voiceName: '', rate: 1, blockSize: 80, scrollRatio: 0.35, voices: [] }),
     ttsScrollToCurrent: noop,
     onTtsState: noopUnsub, onTtsBlockState: noopUnsub, onTtsVoices: noopUnsub,
-    openDownloadFolder: noop
+    openDownloadFolder: noop,
+    reopenClosedTab: () => Promise.resolve(false),
+    getClosedTabs: () => Promise.resolve([]),
+    getHistory: () => Promise.resolve([]),
+    deleteHistoryEntry: () => Promise.resolve([]),
+    deleteHistoryBefore: () => Promise.resolve([]),
+    getHistorySize: () => Promise.resolve(0)
   };
   function buildAndroidShell(bridge) {
     const listeners = { navState: [], progress: [], downloadDone: [], downloadBlocked: [], ttsState: [], ttsBlockState: [], ttsVoices: [], tabsUpdated: [] };
@@ -111,6 +117,10 @@
       getTabList: () => { try { return Promise.resolve(parseTabs(bridge.getTabList())); } catch (e) { return Promise.resolve([]); } },
       reopenClosedTab: () => { try { return Promise.resolve(!!bridge.reopenClosedTab()); } catch (e) { return Promise.resolve(false); } },
       getClosedTabs: () => { try { return Promise.resolve(parseTabs(bridge.getClosedTabs())); } catch (e) { return Promise.resolve([]); } },
+      getHistory: () => { try { return Promise.resolve(parseTabs(bridge.getHistory())); } catch (e) { return Promise.resolve([]); } },
+      deleteHistoryEntry: (id) => { try { return Promise.resolve(parseTabs(bridge.deleteHistoryEntry(id))); } catch (e) { return Promise.resolve([]); } },
+      deleteHistoryBefore: (ts) => { try { return Promise.resolve(parseTabs(bridge.deleteHistoryBefore(ts))); } catch (e) { return Promise.resolve([]); } },
+      getHistorySize: () => { try { return Promise.resolve(Number(bridge.getHistorySize()) || 0); } catch (e) { return Promise.resolve(0); } },
       goBack: () => { bridge.goBack(); return Promise.resolve(); },
       goForward: () => { bridge.goForward(); return Promise.resolve(); },
       reload: () => { bridge.reload(); return Promise.resolve(); },
