@@ -711,10 +711,10 @@ class MainActivity : Activity() {
         fun getHistory(): String = readHistory().toString()
 
         @JavascriptInterface
-        fun deleteHistoryEntry(id: Int): String = deleteHistoryEntry(id).toString()
+        fun deleteHistoryEntry(id: Int): String = this@MainActivity.deleteHistoryEntry(id).toString()
 
         @JavascriptInterface
-        fun deleteHistoryBefore(timestamp: Long): String = deleteHistoryBefore(timestamp).toString()
+        fun deleteHistoryBefore(timestamp: Long): String = this@MainActivity.deleteHistoryBefore(timestamp).toString()
 
         @JavascriptInterface
         fun getHistorySize(): Long = this@MainActivity.getHistorySize()
