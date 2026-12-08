@@ -27,6 +27,10 @@
     listeners.floatError = listeners.floatError || [];
     function parseTabs(json) { try { return JSON.parse(json) || []; } catch (e) { return []; } }
 
+    window.__androidTabsUpdated = function (json) {
+      try { emit('tabsUpdated', parseTabs(json)); } catch (e) {}
+    };
+
     window.__androidNavState = function (canBack, canFwd) {
       const b = !!canBack, f = !!canFwd;
       const nb = document.getElementById('nav-back');
@@ -42,19 +46,13 @@
     let currentUrl = '';
     let currentTitle = '';
 
-    function pushCurrentTab() {
-      emit('tabsUpdated', [{ id: 1, title: currentTitle || '新标签页', url: currentUrl, active: true }]);
-    }
-
     window.__androidUrlChanged = function (url) {
       currentUrl = url || '';
       const inp = document.getElementById('addr-input');
       if (inp && document.activeElement !== inp) inp.value = currentUrl && currentUrl !== 'about:blank' ? currentUrl : '';
-      pushCurrentTab();
     };
     window.__androidTitleChanged = function (title) {
       currentTitle = title || '';
-      pushCurrentTab();
     };
 
     let ttsRate = 1.0;
@@ -106,11 +104,13 @@
       minimize: () => bridge.moveToBack(),
       toggleMaximize: () => {},
       close: () => bridge.finishApp(),
-      createTab: () => Promise.resolve(1),
-      switchTab: () => Promise.resolve(),
-      closeTab: () => Promise.resolve(),
+      createTab: (url) => { try { return Promise.resolve(bridge.jsCreateTab(url || '')); } catch (e) { return Promise.resolve(0); } },
+      switchTab: (id) => { try { bridge.jsSwitchTab(id); } catch (e) {} return Promise.resolve(); },
+      closeTab: (id) => { try { bridge.jsCloseTab(id); } catch (e) {} return Promise.resolve(); },
       navigate: (url) => { console.log('[app.js] shell.navigate ' + url); bridge.navigate(url); return Promise.resolve(); },
-      getTabList: () => Promise.resolve([{ id: 1, title: currentTitle || '新标签页', url: currentUrl, active: true }]),
+      getTabList: () => { try { return Promise.resolve(parseTabs(bridge.getTabList())); } catch (e) { return Promise.resolve([]); } },
+      reopenClosedTab: () => { try { return Promise.resolve(!!bridge.reopenClosedTab()); } catch (e) { return Promise.resolve(false); } },
+      getClosedTabs: () => { try { return Promise.resolve(parseTabs(bridge.getClosedTabs())); } catch (e) { return Promise.resolve([]); } },
       goBack: () => { bridge.goBack(); return Promise.resolve(); },
       goForward: () => { bridge.goForward(); return Promise.resolve(); },
       reload: () => { bridge.reload(); return Promise.resolve(); },
@@ -203,7 +203,9 @@
   const btnTts = $('btn-tts');
   const btnBookmark = $('btn-bookmark');
   const btnDownload = $('btn-download');
+  const btnTabs = $('btn-tabs');
   const btnMenu = $('btn-menu');
+  const tabCountEl = document.querySelector('#btn-tabs .tab-count');
   const winMin = $('win-min');
   const winMax = $('win-max');
   const winClose = $('win-close');
@@ -212,6 +214,8 @@
   const bookmarkPanel = $('bookmark-panel');
   const bookmarkList = $('bookmark-list');
   const settingsPanel = $('settings-panel');
+  const tabPanel = $('tab-panel');
+  const tabList = $('tab-list');
   const setTtsEngine = $('set-tts-engine');
   const setTtsRate = $('set-tts-rate');
   const setTtsRateVal = $('set-tts-rate-val');
@@ -254,6 +258,10 @@
       }
     }
 
+    if (tabCountEl) {
+      const n = lastTabs.length;
+      tabCountEl.textContent = n > 99 ? '99+' : String(n);
+    }
     tabsEl.innerHTML = '';
     if (!lastTabs.length) {
       addrInput.value = '';
@@ -398,8 +406,10 @@
     panelLayer.classList.remove('hidden');
     bookmarkPanel.classList.toggle('hidden', name !== 'bookmark');
     settingsPanel.classList.toggle('hidden', name !== 'settings');
+    tabPanel.classList.toggle('hidden', name !== 'tab');
     syncUiHeight();
     if (name === 'bookmark') renderBookmarks();
+    if (name === 'tab') renderTabPanel();
   }
 
   async function closePanel() {
@@ -408,6 +418,7 @@
     panelLayer.classList.add('hidden');
     bookmarkPanel.classList.add('hidden');
     settingsPanel.classList.add('hidden');
+    tabPanel.classList.add('hidden');
     syncUiHeight();
   }
 
@@ -479,6 +490,7 @@
   });
 
   btnMenu.addEventListener('click', () => openPanel('settings'));
+  if (btnTabs) btnTabs.addEventListener('click', () => openPanel('tab'));
 
   // ── 浮窗（仅 Android）──
   const dockFloat = document.getElementById('dock-float');
@@ -612,6 +624,50 @@
   setTtsScrollRatio.addEventListener('change', () => {
     shell.ttsSetOptions({ scrollRatio: parseFloat(setTtsScrollRatio.value) }).catch(() => {});
   });
+
+  // ── 标签面板 ──
+  function renderTabPanel() {
+    shell.getTabList().then((list) => {
+      tabList.innerHTML = '';
+      if (!list || !list.length) {
+        const empty = document.createElement('div');
+        empty.className = 'tab-empty';
+        empty.textContent = '没有打开的标签页';
+        tabList.appendChild(empty);
+        return;
+      }
+      list.forEach(t => {
+        const item = document.createElement('div');
+        item.className = 'tab-item' + (t.active ? ' active' : '');
+        const dot = document.createElement('span'); dot.className = 'tab-dot';
+        const main = document.createElement('div'); main.className = 'tab-main';
+        const title = document.createElement('div'); title.className = 'tab-title';
+        title.textContent = t.title || '新标签页';
+        title.title = t.title || '';
+        const url = document.createElement('div'); url.className = 'tab-url';
+        url.textContent = t.url || '';
+        url.title = t.url || '';
+        main.appendChild(title);
+        main.appendChild(url);
+        const closeBtn = document.createElement('span'); closeBtn.className = 'tab-close'; closeBtn.textContent = '✕';
+        closeBtn.title = '关闭';
+        closeBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          shell.closeTab(t.id).catch(() => {});
+        });
+        item.appendChild(dot);
+        item.appendChild(main);
+        item.appendChild(closeBtn);
+        item.addEventListener('click', () => {
+          shell.switchTab(t.id).catch(() => {});
+          closePanel();
+        });
+        tabList.appendChild(item);
+      });
+    }).catch(() => {
+      tabList.innerHTML = '<div class="tab-empty">读取失败</div>';
+    });
+  }
 
   // ── 面板关闭 ──
   document.querySelectorAll('[data-close]').forEach(el => {
