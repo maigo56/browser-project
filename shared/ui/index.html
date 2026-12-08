@@ -35,6 +35,8 @@
   #addr-form { flex: 1; display: flex; margin: 0; }
   #addr-input { flex: 1; height: 32px; padding: 0 12px; border: 1px solid #d5d8dc; border-radius: 16px; font-size: 13px; background: #fff; outline: none; }
   #addr-input:focus { border-color: #4a90e2; }
+  #btn-tabs { font-size: 12px; font-weight: 600; }
+  #btn-tabs .tab-count { display: inline-block; min-width: 16px; padding: 0 4px; border-radius: 8px; background: #e0e3e7; color: #333; font-size: 11px; line-height: 16px; text-align: center; }
 
   /* ── 进度条：地址栏底边 2px ── */
   #progress-bar { position: absolute; left: 0; bottom: 0; height: 2px; width: 0; background: #4a90e2; opacity: 0; pointer-events: none; transition: opacity 0.3s ease; }
@@ -54,6 +56,7 @@
   body.android #addressbar .icon-btn { display: none; }
   body.android #addressbar #addr-input { flex: 1; height: 36px; font-size: 14px; border-radius: 18px; }
   body.android #addressbar #nav-reload { display: inline-flex; width: 36px; height: 36px; font-size: 16px; }
+  body.android #addressbar #btn-tabs { display: inline-flex; width: 36px; height: 36px; align-items: center; justify-content: center; }
   body.android #progress-bar { bottom: -1px; }
   body.android #content-placeholder { display: block; flex: 1; min-height: 0; }
   body.android #bottom-dock { display: flex; }
@@ -98,6 +101,19 @@
   .bm-item .bm-del:hover { background: #f0f0f0; color: #d33; }
   .bm-empty { padding: 32px 16px; text-align: center; color: #999; font-size: 13px; }
 
+  /* 标签列表 */
+  .tab-item { display: flex; align-items: center; padding: 10px 16px; gap: 8px; cursor: pointer; border-bottom: 1px solid #f5f5f5; }
+  .tab-item:hover { background: #f5f6f7; }
+  .tab-item.active { background: #e8f1fb; }
+  .tab-item .tab-dot { width: 6px; height: 6px; border-radius: 50%; background: #4a90e2; flex-shrink: 0; visibility: hidden; }
+  .tab-item.active .tab-dot { visibility: visible; }
+  .tab-item .tab-main { flex: 1; min-width: 0; }
+  .tab-item .tab-title { font-size: 13px; color: #222; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .tab-item .tab-url { font-size: 11px; color: #999; margin-top: 2px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .tab-item .tab-close { color: #aaa; padding: 4px 8px; cursor: pointer; border-radius: 4px; }
+  .tab-item .tab-close:hover { background: #f0f0f0; color: #d33; }
+  .tab-empty { padding: 32px 16px; text-align: center; color: #999; font-size: 13px; }
+
   /* 设置面板 */
   .field { display: flex; align-items: center; padding: 10px 16px; gap: 10px; flex-wrap: nowrap; min-width: 0; }
   .field label { width: 110px; font-size: 13px; color: #555; flex-shrink: 0; }
@@ -126,7 +142,8 @@
       <button class="icon-btn" id="btn-tts" title="朗读">🔊</button>
       <button class="icon-btn" id="btn-bookmark" title="收藏">★</button>
       <button class="icon-btn" id="btn-download" title="下载">↓</button>
-      <button class="icon-btn" id="btn-menu" title="设置">≡</button>
+      <button class="icon-btn" id="btn-tabs" title="标签页"><span class="tab-count">1</span></button>
+      <button class="icon-btn" id="btn-menu" title="菜单">≡</button>
       <div id="progress-bar"></div>
     </div>
   </div>
@@ -154,6 +171,14 @@
         <span class="panel-close" data-close="bookmark">✕</span>
       </div>
       <div id="bookmark-list" class="panel-body"></div>
+    </div>
+
+    <div id="tab-panel" class="panel hidden">
+      <div class="panel-header">
+        <span>标签页</span>
+        <span class="panel-close" data-close="tab">✕</span>
+      </div>
+      <div id="tab-list" class="panel-body"></div>
     </div>
 
     <div id="settings-panel" class="panel hidden">
