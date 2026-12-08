@@ -94,6 +94,37 @@ function writeSettings(data) {
     return false;
   }
 }
+const tabsStatePath = path.join(userDataDir, 'tabs.json');
+let tabsStateWriteTimer = null;
+
+function serializeTabsState() {
+  return {
+    activeIndex: tabs.findIndex(t => t.id === activeTabId),
+    tabs: tabs.map(t => ({ url: t.pendingUrl || t.url || '', title: t.title || '' }))
+  };
+}
+
+function saveTabsState() {
+  if (tabsStateWriteTimer) clearTimeout(tabsStateWriteTimer);
+  tabsStateWriteTimer = setTimeout(() => {
+    tabsStateWriteTimer = null;
+    try { fs.writeFileSync(tabsStatePath, JSON.stringify(serializeTabsState(), null, 2), 'utf8'); } catch (e) {}
+  }, 800);
+}
+
+function saveTabsStateSync() {
+  if (tabsStateWriteTimer) { clearTimeout(tabsStateWriteTimer); tabsStateWriteTimer = null; }
+  try { fs.writeFileSync(tabsStatePath, JSON.stringify(serializeTabsState(), null, 2), 'utf8'); } catch (e) {}
+}
+
+function loadTabsState() {
+  try {
+    const data = JSON.parse(fs.readFileSync(tabsStatePath, 'utf8'));
+    if (data && Array.isArray(data.tabs)) return data;
+  } catch (e) {}
+  return null;
+}
+
 function loadTtsOptions() {
   const saved = readSettings();
   if (!saved || typeof saved !== 'object') return;
@@ -275,7 +306,15 @@ function createWindow() {
   });
 
   uiView.webContents.on('did-finish-load', () => {
-    if (tabs.length === 0) createTab('');
+    if (tabs.length > 0) return;
+    const saved = loadTabsState();
+    if (saved && saved.tabs && saved.tabs.length > 0) {
+      saved.tabs.forEach(t => createTab(t.url || '', { deferLoad: true }));
+      const idx = (typeof saved.activeIndex === 'number' && saved.activeIndex >= 0 && saved.activeIndex < tabs.length) ? saved.activeIndex : 0;
+      if (tabs[idx]) switchTab(tabs[idx].id);
+    } else {
+      createTab('');
+    }
   });
 
   attachShortcutHandler(mainWindow.webContents);
@@ -426,7 +465,8 @@ function attachShortcutHandler(wc) {
   });
 }
 
-function createTab(url) {
+function createTab(url, options) {
+  const deferLoad = options && options.deferLoad;
   // 从无标签状态恢复时，把 uiView 高度收回顶栏，让网页层正常显示
   if (tabs.length === 0) {
     setUiHeight(TOP_UI_HEIGHT);
@@ -452,8 +492,9 @@ function createTab(url) {
     mainWindow.contentView.addChildView(view);
   }
 
-  const tab = { id, view, title: '新标签页', url: url || '' };
+  const tab = { id, view, title: '新标签页', url: deferLoad ? 'about:blank' : (url || ''), pendingUrl: deferLoad ? (url || '') : '' };
   tabs.push(tab);
+  if (deferLoad) { try { view.setVisible(false); } catch (e) {} }
 
   // 把 target="_blank" 链接和 window.open 拦截为在当前窗口新建标签，
   // 而不是弹出新窗口。action: 'deny' 阻止默认窗口创建。
@@ -469,12 +510,14 @@ function createTab(url) {
     notifyTabs();
     const u = view.webContents.getURL();
     if (u && title) updateLastHistoryTitle(u, title);
+    saveTabsState();
   });
   view.webContents.on('did-navigate', (e, navUrl) => {
     tab.url = navUrl;
     notifyTabs();
     if (id === activeTabId) notifyNavState();
     recordVisit(navUrl, tab.title);
+    saveTabsState();
   });
   view.webContents.on('did-navigate-in-page', (e, navUrl) => {
     tab.url = navUrl;
@@ -489,10 +532,11 @@ function createTab(url) {
     try { view.webContents.send('tts:set-options', ttsOptions); } catch (e) {}
   });
 
-  const target = url && url.trim() ? url : 'about:blank';
+  const target = deferLoad ? 'about:blank' : (url && url.trim() ? url : 'about:blank');
   view.webContents.loadURL(target).catch(() => {});
 
-  switchTab(id);
+  if (!deferLoad) switchTab(id);
+  saveTabsState();
   return id;
 }
 
@@ -513,6 +557,12 @@ function switchTab(id) {
   notifyTabs();
   notifyNavState();
   setTimeout(() => { try { tab.view.webContents.focus(); } catch (e) {} }, 0);
+  if (tab.pendingUrl) {
+    const u = tab.pendingUrl;
+    tab.pendingUrl = '';
+    tab.view.webContents.loadURL(u).catch(() => {});
+  }
+  saveTabsState();
 }
 
 function closeTab(id) {
@@ -548,6 +598,7 @@ function closeTab(id) {
   } else {
     notifyTabs();
   }
+  saveTabsState();
 }
 
 // ── IPC：窗口控制 ──
@@ -787,6 +838,10 @@ app.whenReady().then(() => {
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });
+});
+
+app.on('before-quit', () => {
+  saveTabsStateSync();
 });
 
 app.on('window-all-closed', () => {
