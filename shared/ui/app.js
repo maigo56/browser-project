@@ -290,7 +290,9 @@
       el.addEventListener('click', () => shell.switchTab(t.id));
       tabsEl.appendChild(el);
     });
+  }
 
+  shell.onTabsUpdated(renderTabs);
   shell.getTabList().then(renderTabs).catch(() => {});
 
   newTabBtn.addEventListener('click', () => {
