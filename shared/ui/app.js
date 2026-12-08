@@ -230,6 +230,12 @@
   const historySubmenuPanel = $('history-submenu-panel');
   const closedTabsPanel = $('closed-tabs-panel');
   const closedTabsList = $('closed-tabs-list');
+  const historyPanel = $('history-panel');
+  const historyList = $('history-list');
+  const historySizeText = $('history-size-text');
+  const historyDelToday = $('history-del-today');
+  const historyDelWeek = $('history-del-week');
+  const historyDelAll = $('history-del-all');
   const setTtsEngine = $('set-tts-engine');
   const setTtsRate = $('set-tts-rate');
   const setTtsRateVal = $('set-tts-rate-val');
@@ -425,10 +431,12 @@
     menuPanel.classList.toggle('hidden', name !== 'menu');
     historySubmenuPanel.classList.toggle('hidden', name !== 'history-submenu');
     closedTabsPanel.classList.toggle('hidden', name !== 'closed-tabs');
+    historyPanel.classList.toggle('hidden', name !== 'history');
     syncUiHeight();
     if (name === 'bookmark') renderBookmarks();
     if (name === 'tab') renderTabPanel();
     if (name === 'closed-tabs') renderClosedTabs();
+    if (name === 'history') renderHistory();
   }
 
   async function closePanel() {
@@ -441,6 +449,7 @@
     menuPanel.classList.add('hidden');
     historySubmenuPanel.classList.add('hidden');
     closedTabsPanel.classList.add('hidden');
+    historyPanel.classList.add('hidden');
     syncUiHeight();
   }
 
@@ -787,7 +796,129 @@
   if (menuClosedTabs) menuClosedTabs.addEventListener('click', () => openPanel('closed-tabs'));
 
   const menuHistoryRecords = document.getElementById('menu-history-records');
-  if (menuHistoryRecords) menuHistoryRecords.addEventListener('click', () => toast('历史记录功能开发中', 2000));
+  if (menuHistoryRecords) menuHistoryRecords.addEventListener('click', () => openPanel('history'));
+
+  // ── 历史记录渲染 ──
+  function formatTime(ts) {
+    const d = new Date(ts || 0);
+    return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+  }
+
+  function formatDateLabel(d) {
+    const now = new Date();
+    const y = d.getFullYear(), m = d.getMonth(), day = d.getDate();
+    const ny = now.getFullYear(), nm = now.getMonth(), nd = now.getDate();
+    if (y === ny && m === nm && day === nd) return '今天';
+    const yesterday = new Date(now.getTime() - 86400000);
+    if (y === yesterday.getFullYear() && m === yesterday.getMonth() && day === yesterday.getDate()) return '昨天';
+    return y + '-' + String(m + 1).padStart(2, '0') + '-' + String(day).padStart(2, '0');
+  }
+
+  function formatSize(bytes) {
+    if (!bytes || bytes <= 0) return '0 B';
+    if (bytes < 1024) return bytes + ' B';
+    if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+    return (bytes / 1024 / 1024).toFixed(2) + ' MB';
+  }
+
+  function buildHistoryRow(e) {
+    const row = document.createElement('div');
+    row.className = 'history-item';
+    const time = document.createElement('span');
+    time.className = 'history-time';
+    time.textContent = formatTime(e.visitedAt);
+    const main = document.createElement('div');
+    main.className = 'history-main';
+    const title = document.createElement('div');
+    title.className = 'history-title';
+    title.textContent = e.title || e.url || '未命名';
+    title.title = e.title || '';
+    const url = document.createElement('div');
+    url.className = 'history-url';
+    url.textContent = e.url || '';
+    url.title = e.url || '';
+    main.appendChild(title);
+    main.appendChild(url);
+    const del = document.createElement('span');
+    del.className = 'history-del';
+    del.textContent = '✕';
+    del.title = '删除这条';
+    del.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      if (typeof shell.deleteHistoryEntry !== 'function') return;
+      shell.deleteHistoryEntry(e.id).then(() => renderHistory()).catch(() => {});
+    });
+    main.addEventListener('click', () => {
+      if (e.url) shell.navigate(e.url).catch(() => {});
+      closePanel();
+    });
+    row.appendChild(time);
+    row.appendChild(main);
+    row.appendChild(del);
+    return row;
+  }
+
+  function renderHistory() {
+    if (!historyList) return;
+    if (typeof shell.getHistory !== 'function') {
+      historyList.innerHTML = '<div class="history-empty">当前平台不支持</div>';
+      return;
+    }
+    shell.getHistory().then((list) => {
+      historyList.innerHTML = '';
+      const sorted = (list || []).slice().sort((a, b) => (b.visitedAt || 0) - (a.visitedAt || 0));
+      if (!sorted.length) {
+        const empty = document.createElement('div');
+        empty.className = 'history-empty';
+        empty.textContent = '暂无历史记录';
+        historyList.appendChild(empty);
+        return;
+      }
+      const groups = {};
+      const order = [];
+      sorted.forEach(e => {
+        const d = new Date(e.visitedAt || 0);
+        const key = d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate();
+        if (!groups[key]) { groups[key] = { date: d, items: [] }; order.push(key); }
+        groups[key].items.push(e);
+      });
+      order.forEach(key => {
+        const g = groups[key];
+        const header = document.createElement('div');
+        header.className = 'history-date-header';
+        header.textContent = formatDateLabel(g.date);
+        historyList.appendChild(header);
+        g.items.forEach(e => historyList.appendChild(buildHistoryRow(e)));
+      });
+    }).catch(() => {
+      historyList.innerHTML = '<div class="history-empty">读取失败</div>';
+    });
+    if (typeof shell.getHistorySize === 'function') {
+      shell.getHistorySize().then(size => {
+        if (historySizeText) historySizeText.textContent = '占用空间：' + formatSize(size);
+      }).catch(() => {});
+    }
+  }
+
+  if (historyDelToday) historyDelToday.addEventListener('click', () => {
+    const start = new Date(); start.setHours(0, 0, 0, 0);
+    if (!window.confirm('删除今天之前的所有历史记录？')) return;
+    if (typeof shell.deleteHistoryBefore !== 'function') return;
+    shell.deleteHistoryBefore(start.getTime()).then(() => renderHistory()).catch(() => {});
+  });
+
+  if (historyDelWeek) historyDelWeek.addEventListener('click', () => {
+    const ts = Date.now() - 7 * 24 * 60 * 60 * 1000;
+    if (!window.confirm('删除 7 天前的所有历史记录？')) return;
+    if (typeof shell.deleteHistoryBefore !== 'function') return;
+    shell.deleteHistoryBefore(ts).then(() => renderHistory()).catch(() => {});
+  });
+
+  if (historyDelAll) historyDelAll.addEventListener('click', () => {
+    if (!window.confirm('删除全部历史记录？此操作不可撤销。')) return;
+    if (typeof shell.deleteHistoryBefore !== 'function') return;
+    shell.deleteHistoryBefore(Date.now() + 86400000).then(() => renderHistory()).catch(() => {});
+  });
 
   // ── 面板关闭 ──
   document.querySelectorAll('[data-close]').forEach(el => {
