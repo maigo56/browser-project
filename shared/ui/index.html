@@ -176,7 +176,10 @@
     <div id="tab-panel" class="panel hidden">
       <div class="panel-header">
         <span>标签页</span>
-        <span class="panel-close" data-close="tab">✕</span>
+        <span style="display:flex;gap:8px;align-items:center;">
+          <span id="tab-new-btn" class="panel-close" title="新建标签页" style="color:#4a90e2;font-size:18px;">＋</span>
+          <span class="panel-close" data-close="tab">✕</span>
+        </span>
       </div>
       <div id="tab-list" class="panel-body"></div>
     </div>
