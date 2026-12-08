@@ -262,6 +262,7 @@
       const n = lastTabs.length;
       tabCountEl.textContent = n > 99 ? '99+' : String(n);
     }
+    if (panelOpen === 'tab') renderTabPanel();
     tabsEl.innerHTML = '';
     if (!lastTabs.length) {
       addrInput.value = '';
@@ -289,10 +290,7 @@
       el.addEventListener('click', () => shell.switchTab(t.id));
       tabsEl.appendChild(el);
     });
-    if (panelOpen === 'tab') renderTabPanel();
-  }
 
-  shell.onTabsUpdated(renderTabs);
   shell.getTabList().then(renderTabs).catch(() => {});
 
   newTabBtn.addEventListener('click', () => {
