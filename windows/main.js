@@ -95,7 +95,7 @@ function writeSettings(data) {
   }
 }
 function loadTtsOptions() {
-  const saved = readSettings().tts;
+  const saved = readSettings();
   if (!saved || typeof saved !== 'object') return;
   if (typeof saved.voiceName === 'string') ttsOptions.voiceName = saved.voiceName;
   if (saved.rate !== undefined) ttsOptions.rate = Math.max(0.5, Math.min(2, parseFloat(saved.rate) || 1));
@@ -104,12 +104,10 @@ function loadTtsOptions() {
 }
 function persistTtsOptions() {
   const all = readSettings();
-  all.tts = {
-    voiceName: ttsOptions.voiceName,
-    rate: ttsOptions.rate,
-    blockSize: ttsOptions.blockSize,
-    scrollRatio: ttsOptions.scrollRatio
-  };
+  all.voiceName = ttsOptions.voiceName;
+  all.rate = ttsOptions.rate;
+  all.blockSize = ttsOptions.blockSize;
+  all.scrollRatio = ttsOptions.scrollRatio;
   writeSettings(all);
 }
 
@@ -657,7 +655,8 @@ ipcMain.handle('tab:reload', () => {
 ipcMain.handle('app:get-bookmarks', () => readBookmarks());
 ipcMain.handle('app:add-bookmark', (e, bm) => {
   const list = readBookmarks();
-  list.push(bm);
+  const entry = { title: bm.title || bm.url || '', url: bm.url || '', addedAt: Date.now() };
+  list.push(entry);
   writeBookmarks(list);
   return list;
 });
