@@ -782,6 +782,7 @@ class MainActivity : Activity() {
             val obj = JSONObject()
             obj.put("title", title ?: url)
             obj.put("url", url)
+            obj.put("addedAt", System.currentTimeMillis())
             arr.put(obj)
             writeBookmarks(arr)
             return arr.toString()
