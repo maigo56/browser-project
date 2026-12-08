@@ -216,6 +216,10 @@
   const settingsPanel = $('settings-panel');
   const tabPanel = $('tab-panel');
   const tabList = $('tab-list');
+  const menuPanel = $('menu-panel');
+  const historySubmenuPanel = $('history-submenu-panel');
+  const closedTabsPanel = $('closed-tabs-panel');
+  const closedTabsList = $('closed-tabs-list');
   const setTtsEngine = $('set-tts-engine');
   const setTtsRate = $('set-tts-rate');
   const setTtsRateVal = $('set-tts-rate-val');
@@ -408,9 +412,13 @@
     bookmarkPanel.classList.toggle('hidden', name !== 'bookmark');
     settingsPanel.classList.toggle('hidden', name !== 'settings');
     tabPanel.classList.toggle('hidden', name !== 'tab');
+    menuPanel.classList.toggle('hidden', name !== 'menu');
+    historySubmenuPanel.classList.toggle('hidden', name !== 'history-submenu');
+    closedTabsPanel.classList.toggle('hidden', name !== 'closed-tabs');
     syncUiHeight();
     if (name === 'bookmark') renderBookmarks();
     if (name === 'tab') renderTabPanel();
+    if (name === 'closed-tabs') renderClosedTabs();
   }
 
   async function closePanel() {
@@ -420,6 +428,9 @@
     bookmarkPanel.classList.add('hidden');
     settingsPanel.classList.add('hidden');
     tabPanel.classList.add('hidden');
+    menuPanel.classList.add('hidden');
+    historySubmenuPanel.classList.add('hidden');
+    closedTabsPanel.classList.add('hidden');
     syncUiHeight();
   }
 
@@ -490,7 +501,7 @@
     }
   });
 
-  btnMenu.addEventListener('click', () => openPanel('settings'));
+  btnMenu.addEventListener('click', () => openPanel('menu'));
   if (btnTabs) btnTabs.addEventListener('click', () => openPanel('tab'));
 
   // ── 浮窗（仅 Android）──
@@ -677,6 +688,96 @@
       closePanel();
     });
   }
+
+  // ── 菜单与历史 ──
+  function formatRelativeTime(ts) {
+    if (!ts) return '';
+    const diff = Date.now() - ts;
+    const min = Math.floor(diff / 60000);
+    if (min < 1) return '刚刚';
+    if (min < 60) return min + ' 分钟前';
+    const hr = Math.floor(min / 60);
+    if (hr < 24) return hr + ' 小时前';
+    const day = Math.floor(hr / 24);
+    if (day < 30) return day + ' 天前';
+    try { return new Date(ts).toLocaleDateString(); } catch (e) { return ''; }
+  }
+
+  function renderClosedTabs() {
+    if (!closedTabsList) return;
+    if (typeof shell.getClosedTabs !== 'function') {
+      closedTabsList.innerHTML = '<div class="closed-empty">当前平台不支持</div>';
+      return;
+    }
+    shell.getClosedTabs().then((list) => {
+      closedTabsList.innerHTML = '';
+      const TTL = 30 * 24 * 60 * 60 * 1000;
+      const now = Date.now();
+      const filtered = (list || []).filter(t => {
+        if (!t.closedAt) return true;
+        return (now - t.closedAt) < TTL;
+      });
+      filtered.sort((a, b) => (b.closedAt || 0) - (a.closedAt || 0));
+      if (!filtered.length) {
+        const empty = document.createElement('div');
+        empty.className = 'closed-empty';
+        empty.textContent = '最近 30 天内没有关闭的标签页';
+        closedTabsList.appendChild(empty);
+        return;
+      }
+      filtered.forEach(t => {
+        const item = document.createElement('div');
+        item.className = 'closed-item';
+        const main = document.createElement('div');
+        main.className = 'closed-main';
+        const title = document.createElement('div');
+        title.className = 'closed-title';
+        title.textContent = t.title || t.url || '未命名';
+        title.title = t.title || '';
+        const meta = document.createElement('div');
+        meta.className = 'closed-meta';
+        const rel = formatRelativeTime(t.closedAt);
+        meta.textContent = rel ? rel + (t.url ? ' · ' + t.url : '') : (t.url || '');
+        meta.title = t.url || '';
+        main.appendChild(title);
+        main.appendChild(meta);
+        const restore = document.createElement('span');
+        restore.className = 'closed-restore';
+        restore.textContent = '↺';
+        restore.title = '恢复';
+        restore.addEventListener('click', () => {
+          if (shell.platform === 'android') {
+            shell.createTab(t.url || '').then(() => { renderClosedTabs(); }).catch(() => {});
+          } else if (typeof shell.reopenClosedTab === 'function' && t.id) {
+            shell.reopenClosedTab(t.id).then(() => { renderClosedTabs(); }).catch(() => {});
+          } else {
+            shell.createTab(t.url || '').then(() => { renderClosedTabs(); }).catch(() => {});
+          }
+          closePanel();
+        });
+        item.appendChild(main);
+        item.appendChild(restore);
+        closedTabsList.appendChild(item);
+      });
+    }).catch(() => {
+      closedTabsList.innerHTML = '<div class="closed-empty">读取失败</div>';
+    });
+  }
+
+  const menuHistory = document.getElementById('menu-history');
+  if (menuHistory) menuHistory.addEventListener('click', () => openPanel('history-submenu'));
+
+  const menuTtsSettings = document.getElementById('menu-tts-settings');
+  if (menuTtsSettings) menuTtsSettings.addEventListener('click', () => openPanel('settings'));
+
+  const historyBack = document.getElementById('history-submenu-back');
+  if (historyBack) historyBack.addEventListener('click', () => openPanel('menu'));
+
+  const menuClosedTabs = document.getElementById('menu-closed-tabs');
+  if (menuClosedTabs) menuClosedTabs.addEventListener('click', () => openPanel('closed-tabs'));
+
+  const menuHistoryRecords = document.getElementById('menu-history-records');
+  if (menuHistoryRecords) menuHistoryRecords.addEventListener('click', () => toast('历史记录功能开发中', 2000));
 
   // ── 面板关闭 ──
   document.querySelectorAll('[data-close]').forEach(el => {
