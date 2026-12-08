@@ -20,6 +20,8 @@ contextBridge.exposeInMainWorld('browserShell', {
   closeTab: (id) => ipcRenderer.invoke('tab:close', id),
   navigate: (url) => ipcRenderer.invoke('tab:navigate', url),
   getTabList: () => ipcRenderer.invoke('tab:get-list'),
+  getClosedTabs: () => ipcRenderer.invoke('tab:get-closed'),
+  reopenClosedTab: (id) => ipcRenderer.invoke('tab:reopen-closed', typeof id === 'number' ? id : undefined),
 
   // ── 导航控制 ──
   goBack: () => ipcRenderer.invoke('tab:go-back'),
