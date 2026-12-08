@@ -22,6 +22,10 @@ contextBridge.exposeInMainWorld('browserShell', {
   getTabList: () => ipcRenderer.invoke('tab:get-list'),
   getClosedTabs: () => ipcRenderer.invoke('tab:get-closed'),
   reopenClosedTab: (id) => ipcRenderer.invoke('tab:reopen-closed', typeof id === 'number' ? id : undefined),
+  getHistory: () => ipcRenderer.invoke('history:get-all'),
+  deleteHistoryEntry: (id) => ipcRenderer.invoke('history:delete-entry', id),
+  deleteHistoryBefore: (ts) => ipcRenderer.invoke('history:delete-before', ts),
+  getHistorySize: () => ipcRenderer.invoke('history:size'),
 
   // ── 导航控制 ──
   goBack: () => ipcRenderer.invoke('tab:go-back'),
