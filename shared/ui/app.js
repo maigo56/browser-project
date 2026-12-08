@@ -289,6 +289,7 @@
       el.addEventListener('click', () => shell.switchTab(t.id));
       tabsEl.appendChild(el);
     });
+    if (panelOpen === 'tab') renderTabPanel();
   }
 
   shell.onTabsUpdated(renderTabs);
@@ -666,6 +667,14 @@
       });
     }).catch(() => {
       tabList.innerHTML = '<div class="tab-empty">读取失败</div>';
+    });
+  }
+
+  const tabNewBtn = document.getElementById('tab-new-btn');
+  if (tabNewBtn) {
+    tabNewBtn.addEventListener('click', () => {
+      shell.createTab('').catch(() => {});
+      closePanel();
     });
   }
 
