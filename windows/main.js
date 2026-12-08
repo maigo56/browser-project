@@ -127,7 +127,14 @@ let activeTabId = null;
 let nextTabId = 1;
 let currentUiHeight = TOP_UI_HEIGHT;
 let closedTabs = [];
-const MAX_CLOSED_TABS = 10;
+let nextClosedTabId = 1;
+const MAX_CLOSED_TABS = 30;
+const CLOSED_TAB_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+
+function getValidClosedTabs() {
+  const now = Date.now();
+  return closedTabs.filter(t => (now - (t.closedAt || 0)) < CLOSED_TAB_TTL_MS);
+}
 let ttsOptions = { voiceName: '', rate: 1, blockSize: 80, scrollRatio: 0.35 };
 loadTtsOptions();
 let ttsVoices = [];
@@ -269,11 +276,20 @@ function notifyProgress(state, tabId) {
   sendToUi('tab:progress', { state, tabId });
 }
 
-function reopenClosedTab() {
-  if (closedTabs.length === 0) return;
-  const last = closedTabs.pop();
-  createTab(last.url);
+function reopenClosedTab(id) {
+  const valid = getValidClosedTabs();
+  let target;
+  if (typeof id === 'number' && id > 0) {
+    target = valid.find(t => t.id === id);
+  } else {
+    target = valid[valid.length - 1];
+  }
+  if (!target) return false;
+  const idx = closedTabs.indexOf(target);
+  if (idx >= 0) closedTabs.splice(idx, 1);
+  createTab(target.url);
   if (uiView) { try { uiView.webContents.focus(); } catch (e) {} }
+  return true;
 }
 
 function attachShortcutHandler(wc) {
@@ -421,7 +437,7 @@ function closeTab(id) {
   if (idx === -1) return;
   const tab = tabs[idx];
   if (tab.url && tab.url !== 'about:blank') {
-    closedTabs.push({ url: tab.url, title: tab.title || '' });
+    closedTabs.push({ id: nextClosedTabId++, url: tab.url, title: tab.title || '', closedAt: Date.now() });
     if (closedTabs.length > MAX_CLOSED_TABS) closedTabs.shift();
   }
   if (mainWindow) {
@@ -529,6 +545,8 @@ ipcMain.handle('tab:navigate', (e, url) => {
   if (tab) tab.view.webContents.loadURL(url).catch(() => {});
 });
 ipcMain.handle('tab:get-list', () => tabs.map(tabSnapshot));
+ipcMain.handle('tab:get-closed', () => getValidClosedTabs());
+ipcMain.handle('tab:reopen-closed', (e, id) => reopenClosedTab(typeof id === 'number' ? id : undefined));
 
 // ── IPC：导航 ──
 ipcMain.handle('tab:go-back', () => {
