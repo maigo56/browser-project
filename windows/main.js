@@ -171,6 +171,18 @@ function scheduleHistoryWrite() {
   }, 800);
 }
 
+function updateLastHistoryTitle(url, title) {
+  if (!url || !title) return;
+  const list = loadHistory();
+  for (let i = list.length - 1; i >= 0; i--) {
+    const e = list[i];
+    if (e.url === url) {
+      if (e.title !== title) { e.title = title; scheduleHistoryWrite(); }
+      return;
+    }
+  }
+}
+
 function recordVisit(url, title) {
   if (!url || url === 'about:blank') return;
   if (url.startsWith('file:///android_asset') || url.startsWith('devtools://')) return;
@@ -457,6 +469,8 @@ function createTab(url) {
   view.webContents.on('page-title-updated', (e, title) => {
     tab.title = title;
     notifyTabs();
+    const u = view.webContents.getURL();
+    if (u && title) updateLastHistoryTitle(u, title);
   });
   view.webContents.on('did-navigate', (e, navUrl) => {
     tab.url = navUrl;
