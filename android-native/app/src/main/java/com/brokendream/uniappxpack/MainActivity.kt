@@ -174,6 +174,8 @@ class MainActivity : Activity() {
                 tab.title = title ?: ""
                 if (view == getActiveWebView()) pushPageInfo(view)
                 notifyTabs()
+                val u = view.url
+                if (!u.isNullOrBlank() && !title.isNullOrBlank()) updateLastHistoryTitle(u, title)
             }
             override fun onConsoleMessage(msg: ConsoleMessage): Boolean {
                 Log.d("BrowserBridge", "[content] " + msg.message())
@@ -482,6 +484,22 @@ class MainActivity : Activity() {
             if (v > max) max = v
         }
         return max + 1
+    }
+
+    private fun updateLastHistoryTitle(url: String, title: String) {
+        if (url.isNullOrBlank() || title.isNullOrBlank()) return
+        val arr = readHistory()
+        for (i in arr.length() - 1 downTo 0) {
+            val o = arr.optJSONObject(i) ?: continue
+            if (o.optString("url") == url) {
+                val old = o.optString("title", "")
+                if (old != title) {
+                    o.put("title", title)
+                    writeHistory(arr)
+                }
+                return
+            }
+        }
     }
 
     private fun recordVisit(url: String?, title: String?) {
