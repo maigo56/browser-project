@@ -114,6 +114,21 @@
   .tab-item .tab-close:hover { background: #f0f0f0; color: #d33; }
   .tab-empty { padding: 32px 16px; text-align: center; color: #999; font-size: 13px; }
 
+  /* 菜单 */
+  .menu-item { padding: 14px 20px; font-size: 14px; color: #222; cursor: pointer; border-bottom: 1px solid #f0f0f0; display: flex; align-items: center; justify-content: space-between; }
+  .menu-item:hover { background: #f5f6f7; }
+  .menu-item::after { content: '›'; color: #bbb; font-size: 18px; font-weight: 300; }
+
+  /* 最近关闭 */
+  .closed-item { display: flex; align-items: center; padding: 10px 16px; gap: 8px; border-bottom: 1px solid #f5f5f5; }
+  .closed-item:hover { background: #f5f6f7; }
+  .closed-item .closed-main { flex: 1; min-width: 0; cursor: pointer; }
+  .closed-item .closed-title { font-size: 13px; color: #222; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .closed-item .closed-meta { font-size: 11px; color: #999; margin-top: 2px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .closed-item .closed-restore { color: #4a90e2; padding: 4px 10px; cursor: pointer; border-radius: 4px; font-size: 16px; }
+  .closed-item .closed-restore:hover { background: #e8f1fb; }
+  .closed-empty { padding: 32px 16px; text-align: center; color: #999; font-size: 13px; }
+
   /* 设置面板 */
   .field { display: flex; align-items: center; padding: 10px 16px; gap: 10px; flex-wrap: nowrap; min-width: 0; }
   .field label { width: 110px; font-size: 13px; color: #555; flex-shrink: 0; }
@@ -182,6 +197,36 @@
         </span>
       </div>
       <div id="tab-list" class="panel-body"></div>
+    </div>
+
+    <div id="menu-panel" class="panel hidden">
+      <div class="panel-header">
+        <span>菜单</span>
+        <span class="panel-close" data-close="menu">✕</span>
+      </div>
+      <div class="panel-body" style="padding:0;">
+        <div class="menu-item" id="menu-history"><span>历史</span></div>
+        <div class="menu-item" id="menu-tts-settings"><span>TTS 设置</span></div>
+      </div>
+    </div>
+
+    <div id="history-submenu-panel" class="panel hidden">
+      <div class="panel-header">
+        <span id="history-submenu-back" style="cursor:pointer;color:#4a90e2;font-size:13px;">‹ 返回</span>
+        <span class="panel-close" data-close="history-submenu">✕</span>
+      </div>
+      <div class="panel-body" style="padding:0;">
+        <div class="menu-item" id="menu-closed-tabs"><span>最近关闭的标签页</span></div>
+        <div class="menu-item" id="menu-history-records"><span>历史记录</span></div>
+      </div>
+    </div>
+
+    <div id="closed-tabs-panel" class="panel hidden">
+      <div class="panel-header">
+        <span>最近关闭的标签页</span>
+        <span class="panel-close" data-close="closed-tabs">✕</span>
+      </div>
+      <div id="closed-tabs-list" class="panel-body"></div>
     </div>
 
     <div id="settings-panel" class="panel hidden">
