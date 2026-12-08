@@ -490,7 +490,7 @@
         item.appendChild(main);
         item.appendChild(del);
         item.addEventListener('click', () => {
-          shell.navigate(bm.url).catch(() => {});
+          shell.createTab(bm.url).catch(() => {});
           closePanel();
         });
         bookmarkList.appendChild(item);
@@ -849,7 +849,7 @@
       shell.deleteHistoryEntry(e.id).then(() => renderHistory()).catch(() => {});
     });
     main.addEventListener('click', () => {
-      if (e.url) shell.navigate(e.url).catch(() => {});
+      if (e.url) shell.createTab(e.url).catch(() => {});
       closePanel();
     });
     row.appendChild(time);
