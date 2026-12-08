@@ -211,6 +211,7 @@ class MainActivity : Activity() {
                     pushNavState(view)
                     pushPageInfo(view)
                 }
+                if (!isReload) recordVisit(url, view.title)
                 notifyTabs()
             }
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = false
@@ -465,6 +466,72 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun readHistory(): JSONArray {
+        val s = prefs.getString("history", "[]") ?: "[]"
+        return try { JSONArray(s) } catch (e: Exception) { JSONArray() }
+    }
+
+    private fun writeHistory(arr: JSONArray) {
+        prefs.edit().putString("history", arr.toString()).apply()
+    }
+
+    private fun nextHistoryId(arr: JSONArray): Int {
+        var max = 0
+        for (i in 0 until arr.length()) {
+            val v = arr.optJSONObject(i)?.optInt("id", 0) ?: 0
+            if (v > max) max = v
+        }
+        return max + 1
+    }
+
+    private fun recordVisit(url: String?, title: String?) {
+        if (url.isNullOrBlank() || url == "about:blank") return
+        if (url.startsWith("file:///android_asset") || url.startsWith("devtools://")) return
+        val arr = readHistory()
+        val now = System.currentTimeMillis()
+        val last = if (arr.length() > 0) arr.optJSONObject(arr.length() - 1) else null
+        if (last != null && last.optString("url") == url && (now - last.optLong("visitedAt", 0)) < 5 * 60 * 1000) {
+            last.put("visitedAt", now)
+            if (!title.isNullOrBlank()) last.put("title", title)
+            writeHistory(arr)
+            return
+        }
+        val obj = JSONObject()
+        obj.put("id", nextHistoryId(arr))
+        obj.put("url", url)
+        obj.put("title", title ?: "")
+        obj.put("visitedAt", now)
+        arr.put(obj)
+        writeHistory(arr)
+    }
+
+    private fun deleteHistoryEntry(id: Int): JSONArray {
+        val arr = readHistory()
+        val newArr = JSONArray()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            if (o.optInt("id", -1) != id) newArr.put(o)
+        }
+        writeHistory(newArr)
+        return newArr
+    }
+
+    private fun deleteHistoryBefore(ts: Long): JSONArray {
+        val arr = readHistory()
+        val newArr = JSONArray()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            if (o.optLong("visitedAt", 0) >= ts) newArr.put(o)
+        }
+        writeHistory(newArr)
+        return newArr
+    }
+
+    private fun getHistorySize(): Long {
+        val s = prefs.getString("history", "[]") ?: "[]"
+        return s.toByteArray(Charsets.UTF_8).size.toLong()
+    }
+
     private fun readSettings(): JSONObject {
         val s = prefs.getString("settings", "{}") ?: "{}"
         return try { JSONObject(s) } catch (e: Exception) { JSONObject() }
@@ -639,6 +706,18 @@ class MainActivity : Activity() {
 
         @JavascriptInterface
         fun getClosedTabs(): String = readClosedTabs().toString()
+
+        @JavascriptInterface
+        fun getHistory(): String = readHistory().toString()
+
+        @JavascriptInterface
+        fun deleteHistoryEntry(id: Int): String = deleteHistoryEntry(id).toString()
+
+        @JavascriptInterface
+        fun deleteHistoryBefore(timestamp: Long): String = deleteHistoryBefore(timestamp).toString()
+
+        @JavascriptInterface
+        fun getHistorySize(): Long = this@MainActivity.getHistorySize()
 
         @JavascriptInterface
         fun moveToBack() { runOnUiThread { moveTaskToBack(true) } }
