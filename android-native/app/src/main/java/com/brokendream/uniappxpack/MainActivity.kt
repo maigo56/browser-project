@@ -248,6 +248,10 @@ class MainActivity : Activity() {
     }
 
     private fun createTab(url: String?): Int {
+        if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) {
+            runOnUiThread { createTab(url) }
+            return -1
+        }
         val id = nextTabId++
         val wv = createWebView()
         wv.visibility = View.GONE
@@ -263,6 +267,10 @@ class MainActivity : Activity() {
     }
 
     private fun switchTab(id: Int) {
+        if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) {
+            runOnUiThread { switchTab(id) }
+            return
+        }
         if (id == activeTabId) return
         getActiveWebView()?.let { wv ->
             wv.visibility = View.GONE
@@ -283,6 +291,10 @@ class MainActivity : Activity() {
     }
 
     private fun closeTab(id: Int) {
+        if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) {
+            runOnUiThread { closeTab(id) }
+            return
+        }
         val idx = tabs.indexOfFirst { it.id == id }
         if (idx < 0) return
         val tab = tabs[idx]
@@ -347,6 +359,10 @@ class MainActivity : Activity() {
     }
 
     private fun reopenClosedTab(): Boolean {
+        if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) {
+            runOnUiThread { reopenClosedTab() }
+            return false
+        }
         val arr = readClosedTabs()
         if (arr.length() == 0) return false
         val first = arr.optJSONObject(0) ?: return false
