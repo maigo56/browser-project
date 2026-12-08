@@ -131,9 +131,79 @@ let nextClosedTabId = 1;
 const MAX_CLOSED_TABS = 30;
 const CLOSED_TAB_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
+const historyPath = path.join(userDataDir, 'history.json');
+let historyCache = null;
+let historyNextId = 1;
+let historyWriteTimer = null;
+let historyDirty = false;
+
 function getValidClosedTabs() {
   const now = Date.now();
   return closedTabs.filter(t => (now - (t.closedAt || 0)) < CLOSED_TAB_TTL_MS);
+}
+
+function loadHistory() {
+  if (historyCache !== null) return historyCache;
+  try {
+    const data = JSON.parse(fs.readFileSync(historyPath, 'utf8'));
+    if (Array.isArray(data)) {
+      historyCache = data;
+      let maxId = 0;
+      for (const e of data) { if (typeof e.id === 'number' && e.id > maxId) maxId = e.id; }
+      historyNextId = maxId + 1;
+    } else {
+      historyCache = [];
+    }
+  } catch (e) {
+    historyCache = [];
+  }
+  return historyCache;
+}
+
+function scheduleHistoryWrite() {
+  historyDirty = true;
+  if (historyWriteTimer) return;
+  historyWriteTimer = setTimeout(() => {
+    historyWriteTimer = null;
+    if (!historyDirty) return;
+    historyDirty = false;
+    try { fs.writeFileSync(historyPath, JSON.stringify(historyCache || []), 'utf8'); } catch (e) {}
+  }, 800);
+}
+
+function recordVisit(url, title) {
+  if (!url || url === 'about:blank') return;
+  if (url.startsWith('file:///android_asset') || url.startsWith('devtools://')) return;
+  const list = loadHistory();
+  const now = Date.now();
+  const last = list[list.length - 1];
+  if (last && last.url === url && (now - (last.visitedAt || 0)) < 5 * 60 * 1000) {
+    last.visitedAt = now;
+    if (title) last.title = title;
+    scheduleHistoryWrite();
+    return;
+  }
+  list.push({ id: historyNextId++, url: url, title: title || '', visitedAt: now });
+  scheduleHistoryWrite();
+}
+
+function deleteHistoryEntry(id) {
+  const list = loadHistory();
+  const idx = list.findIndex(e => e.id === id);
+  if (idx >= 0) { list.splice(idx, 1); scheduleHistoryWrite(); }
+  return list;
+}
+
+function deleteHistoryBefore(timestamp) {
+  const list = loadHistory();
+  const newList = list.filter(e => (e.visitedAt || 0) >= timestamp);
+  historyCache = newList;
+  scheduleHistoryWrite();
+  return newList;
+}
+
+function getHistorySize() {
+  try { return fs.statSync(historyPath).size; } catch (e) { return 0; }
 }
 let ttsOptions = { voiceName: '', rate: 1, blockSize: 80, scrollRatio: 0.35 };
 loadTtsOptions();
@@ -392,6 +462,7 @@ function createTab(url) {
     tab.url = navUrl;
     notifyTabs();
     if (id === activeTabId) notifyNavState();
+    recordVisit(navUrl, tab.title);
   });
   view.webContents.on('did-navigate-in-page', (e, navUrl) => {
     tab.url = navUrl;
@@ -547,6 +618,12 @@ ipcMain.handle('tab:navigate', (e, url) => {
 ipcMain.handle('tab:get-list', () => tabs.map(tabSnapshot));
 ipcMain.handle('tab:get-closed', () => getValidClosedTabs());
 ipcMain.handle('tab:reopen-closed', (e, id) => reopenClosedTab(typeof id === 'number' ? id : undefined));
+
+// ── IPC：历史记录 ──
+ipcMain.handle('history:get-all', () => loadHistory());
+ipcMain.handle('history:delete-entry', (e, id) => deleteHistoryEntry(id));
+ipcMain.handle('history:delete-before', (e, ts) => deleteHistoryBefore(ts));
+ipcMain.handle('history:size', () => getHistorySize());
 
 // ── IPC：导航 ──
 ipcMain.handle('tab:go-back', () => {
