@@ -395,14 +395,11 @@ class FloatService : Service() {
             }
             override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
                 super.doUpdateVisitedHistory(view, url, isReload)
+                updateFloatNav(backBtn, fwdBtn, wv)
                 if (!url.isNullOrBlank() && url != "about:blank") {
                     lastUrl = url
                     if (!input.hasFocus()) input.setText(url)
                 }
-            }
-            override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
-                super.doUpdateVisitedHistory(view, url, isReload)
-                updateFloatNav(backBtn, fwdBtn, wv)
             }
         }
 
