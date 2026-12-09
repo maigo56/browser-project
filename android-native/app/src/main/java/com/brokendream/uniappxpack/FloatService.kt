@@ -267,7 +267,25 @@ class FloatService : Service() {
 
     private fun showCard() {
         hideBall()
-        hideCard()
+        var reuseWv: WebView? = null
+        val existingWv = cardWebView
+        if (existingWv != null) {
+            val cur = existingWv.url ?: ""
+            if (cur == lastUrl || (cur == "about:blank" && lastUrl == "about:blank")) {
+                try { (existingWv.parent as? FrameLayout)?.removeView(existingWv) } catch (e: Exception) {}
+                reuseWv = existingWv
+            }
+        }
+        cardView?.let { try { wm.removeView(it) } catch (e: Exception) {} }
+        cardView = null
+        cardLp = null
+        try { tts?.stop() } catch (e: Exception) {}
+        cardTtsBtn = null
+        cardTtsState = "idle"
+        if (reuseWv == null) {
+            cardWebView?.let { try { it.destroy() } catch (e: Exception) {} }
+            cardWebView = null
+        }
         val sw = resources.displayMetrics.widthPixels
         val sh = resources.displayMetrics.heightPixels
         val cw = (sw * 0.85).toInt()
