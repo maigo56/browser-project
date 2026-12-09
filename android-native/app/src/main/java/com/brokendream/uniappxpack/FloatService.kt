@@ -282,7 +282,10 @@ class FloatService : Service() {
         ws.loadWithOverviewMode = true
         cardWebView = wv
         wv.addJavascriptInterface(TtsBridge(), "TtsBridge")
-        root.addView(wv, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        val wvLp = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+        // 顶部让位：44dp 标题栏 + 40dp 地址栏
+        wvLp.topMargin = dp(44 + 40)
+        root.addView(wv, wvLp)
 
         val bh = dp(44)
         val bar = LinearLayout(this)
