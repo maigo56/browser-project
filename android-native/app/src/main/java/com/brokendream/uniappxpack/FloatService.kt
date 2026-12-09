@@ -395,6 +395,13 @@ class FloatService : Service() {
             }
             override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
                 super.doUpdateVisitedHistory(view, url, isReload)
+                if (!url.isNullOrBlank() && url != "about:blank") {
+                    lastUrl = url
+                    if (!input.hasFocus()) input.setText(url)
+                }
+            }
+            override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
+                super.doUpdateVisitedHistory(view, url, isReload)
                 updateFloatNav(backBtn, fwdBtn, wv)
             }
         }
@@ -528,6 +535,12 @@ class FloatService : Service() {
         try {
             val i = Intent(this, MainActivity::class.java)
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            val curUrl = cardWebView?.url
+            if (!curUrl.isNullOrBlank() && curUrl != "about:blank") {
+                i.putExtra("float_open_url", curUrl)
+            } else if (lastUrl.isNotBlank() && lastUrl != "about:blank") {
+                i.putExtra("float_open_url", lastUrl)
+            }
             startActivity(i)
         } catch (e: Exception) {
             Log.e("FloatService", "open main failed", e)
