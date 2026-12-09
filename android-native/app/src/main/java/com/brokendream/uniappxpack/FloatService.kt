@@ -558,6 +558,23 @@ class FloatService : Service() {
         }
     }
 
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        super.onTaskRemoved(rootIntent)
+        Log.d("FloatService", "onTaskRemoved: try restart")
+        try {
+            val restart = Intent(applicationContext, FloatService::class.java)
+            restart.setPackage(packageName)
+            val pi = android.app.PendingIntent.getService(
+                this, 1, restart,
+                android.app.PendingIntent.FLAG_ONE_SHOT or android.app.PendingIntent.FLAG_IMMUTABLE
+            )
+            val am = getSystemService(ALARM_SERVICE) as android.app.AlarmManager
+            am.set(android.app.AlarmManager.RTC, System.currentTimeMillis() + 1000, pi)
+        } catch (e: Exception) {
+            Log.e("FloatService", "onTaskRemoved restart failed", e)
+        }
+    }
+
     override fun onDestroy() {
         try { tts?.stop(); tts?.shutdown() } catch (e: Exception) {}
         tts = null
