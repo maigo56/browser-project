@@ -234,7 +234,7 @@ class FloatService : Service() {
     }
 
     private fun showBall() {
-        hideCard()
+        hideCard(destroy = false)
         if (ballView != null) return
         val size = dp(56)
         val tv = TextView(this).apply {
