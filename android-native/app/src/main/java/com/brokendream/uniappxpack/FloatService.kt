@@ -220,15 +220,17 @@ class FloatService : Service() {
         ballLp = null
     }
 
-    private fun hideCard() {
+    private fun hideCard(destroy: Boolean = true) {
         try { tts?.stop() } catch (e: Exception) {}
         cardTtsBtn = null
         cardTtsState = "idle"
-        cardWebView?.let { try { it.destroy() } catch (e: Exception) {} }
-        cardWebView = null
         cardView?.let { try { wm.removeView(it) } catch (e: Exception) {} }
-        cardView = null
-        cardLp = null
+        if (destroy) {
+            cardWebView?.let { try { it.destroy() } catch (e: Exception) {} }
+            cardWebView = null
+            cardView = null
+            cardLp = null
+        }
     }
 
     private fun showBall() {
