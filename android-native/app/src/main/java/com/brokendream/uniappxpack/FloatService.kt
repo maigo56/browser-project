@@ -294,14 +294,20 @@ class FloatService : Service() {
         val root = FrameLayout(this)
         root.setBackgroundColor(Color.WHITE)
 
-        val wv = WebView(this)
-        val ws: WebSettings = wv.settings
-        ws.javaScriptEnabled = true
-        ws.domStorageEnabled = true
-        ws.useWideViewPort = true
-        ws.loadWithOverviewMode = true
-        cardWebView = wv
-        wv.addJavascriptInterface(TtsBridge(), "TtsBridge")
+        val wv: WebView
+        if (reuseWv != null) {
+            wv = reuseWv
+            cardWebView = wv
+        } else {
+            wv = WebView(this)
+            val ws: WebSettings = wv.settings
+            ws.javaScriptEnabled = true
+            ws.domStorageEnabled = true
+            ws.useWideViewPort = true
+            ws.loadWithOverviewMode = true
+            cardWebView = wv
+            wv.addJavascriptInterface(TtsBridge(), "TtsBridge")
+        }
         val wvLp = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
         // 顶部让位：44dp 标题栏 + 40dp 地址栏
         wvLp.topMargin = dp(44 + 40)
