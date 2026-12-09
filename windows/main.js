@@ -104,15 +104,18 @@ function serializeTabsState() {
   };
 }
 
-function saveTabsState() {
+function saveTabsState(forceEmpty) {
+  if (!forceEmpty && tabs.length === 0) return;
   if (tabsStateWriteTimer) clearTimeout(tabsStateWriteTimer);
   tabsStateWriteTimer = setTimeout(() => {
     tabsStateWriteTimer = null;
+    if (!forceEmpty && tabs.length === 0) return;
     try { fs.writeFileSync(tabsStatePath, JSON.stringify(serializeTabsState(), null, 2), 'utf8'); } catch (e) {}
   }, 800);
 }
 
-function saveTabsStateSync() {
+function saveTabsStateSync(forceEmpty) {
+  if (!forceEmpty && tabs.length === 0) return;
   if (tabsStateWriteTimer) { clearTimeout(tabsStateWriteTimer); tabsStateWriteTimer = null; }
   try { fs.writeFileSync(tabsStatePath, JSON.stringify(serializeTabsState(), null, 2), 'utf8'); } catch (e) {}
 }
@@ -297,6 +300,10 @@ function createWindow() {
   mainWindow.on('resize', () => layoutViews());
   mainWindow.on('maximize', () => layoutViews());
   mainWindow.on('unmaximize', () => layoutViews());
+
+  mainWindow.on('close', () => {
+    saveTabsStateSync(false);
+  });
 
   mainWindow.on('closed', () => {
     mainWindow = null;
@@ -598,7 +605,7 @@ function closeTab(id) {
   } else {
     notifyTabs();
   }
-  saveTabsState();
+  if (tabs.length === 0) saveTabsStateSync(true); else saveTabsState();
 }
 
 // ── IPC：窗口控制 ──
