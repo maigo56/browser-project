@@ -42,7 +42,9 @@ class MainActivity : Activity() {
     private val bottomDockHeightDp = 56
     private val ttsBarHeightDp = 36
 
-    private class Tab(val id: Int, var title: String, var url: String, val webView: WebView)
+    private class Tab(val id: Int, var title: String, var url: String, val webView: WebView) {
+        var pendingUrl: String = ""
+    }
 
     private val tabs = mutableListOf<Tab>()
     private var activeTabId: Int = -1
@@ -147,7 +149,18 @@ class MainActivity : Activity() {
             Log.e("BrowserBridge", "register download receiver failed", e)
         }
 
-        createTab("")
+        val savedTabs = loadTabsState()
+        if (savedTabs != null) {
+            val arr = savedTabs.getJSONArray("tabs")
+            for (i in 0 until arr.length()) {
+                val e = arr.getJSONObject(i)
+                createTab(e.optString("url", ""), deferLoad = true, initialTitle = e.optString("title", ""))
+            }
+            val idx = savedTabs.optInt("activeIndex", 0)
+            if (idx >= 0 && idx < tabs.size) switchTab(tabs[idx].id)
+        } else {
+            createTab("")
+        }
         initTts(null)
     }
 
@@ -171,6 +184,7 @@ class MainActivity : Activity() {
             override fun onReceivedTitle(view: WebView, title: String?) {
                 super.onReceivedTitle(view, title)
                 val tab = findTabByWebView(view) ?: return
+                if (tab.pendingUrl.isNotBlank()) return
                 tab.title = title ?: ""
                 if (view == getActiveWebView()) pushPageInfo(view)
                 notifyTabs()
@@ -186,7 +200,7 @@ class MainActivity : Activity() {
             override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
                 super.onPageStarted(view, url, favicon)
                 val tab = findTabByWebView(view) ?: return
-                if (!url.isNullOrBlank()) tab.url = url
+                if (tab.pendingUrl.isBlank() && !url.isNullOrBlank()) tab.url = url
                 if (view == getActiveWebView()) {
                     pushNavState(view)
                     pushPageInfo(view)
@@ -197,7 +211,7 @@ class MainActivity : Activity() {
             override fun onPageFinished(view: WebView, url: String?) {
                 super.onPageFinished(view, url)
                 val tab = findTabByWebView(view) ?: return
-                if (!url.isNullOrBlank()) tab.url = url
+                if (tab.pendingUrl.isBlank() && !url.isNullOrBlank()) tab.url = url
                 if (view == getActiveWebView()) {
                     pushNavState(view)
                     pushPageInfo(view)
@@ -208,13 +222,14 @@ class MainActivity : Activity() {
             override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
                 super.doUpdateVisitedHistory(view, url, isReload)
                 val tab = findTabByWebView(view) ?: return
-                if (!url.isNullOrBlank()) tab.url = url
+                if (tab.pendingUrl.isBlank() && !url.isNullOrBlank()) tab.url = url
                 if (view == getActiveWebView()) {
                     pushNavState(view)
                     pushPageInfo(view)
                 }
                 if (!isReload) recordVisit(url, view.title)
                 notifyTabs()
+                saveTabsState()
             }
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = false
         }
@@ -250,9 +265,9 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun createTab(url: String?): Int {
+    private fun createTab(url: String?, deferLoad: Boolean = false, initialTitle: String? = null): Int {
         if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) {
-            runOnUiThread { createTab(url) }
+            runOnUiThread { createTab(url, deferLoad, initialTitle) }
             return -1
         }
         val id = nextTabId++
@@ -262,10 +277,17 @@ class MainActivity : Activity() {
             FrameLayout.LayoutParams.MATCH_PARENT,
             FrameLayout.LayoutParams.MATCH_PARENT
         ))
-        val tab = Tab(id, "新标签页", url ?: "", wv)
+        val title = if (initialTitle.isNullOrBlank()) "新标签页" else initialTitle
+        val tab = Tab(id, title, if (deferLoad) "" else (url ?: ""), wv)
+        if (deferLoad) tab.pendingUrl = url ?: ""
         tabs.add(tab)
-        wv.loadUrl(url?.takeIf { it.isNotBlank() } ?: "about:blank")
-        switchTab(id)
+        if (deferLoad) {
+            wv.loadUrl("about:blank")
+        } else {
+            wv.loadUrl(url?.takeIf { it.isNotBlank() } ?: "about:blank")
+        }
+        if (!deferLoad) switchTab(id)
+        saveTabsState()
         return id
     }
 
@@ -283,6 +305,12 @@ class MainActivity : Activity() {
         val tab = getActiveTab()
         if (tab != null) {
             tab.webView.visibility = View.VISIBLE
+            if (tab.pendingUrl.isNotBlank()) {
+                val u = tab.pendingUrl
+                tab.pendingUrl = ""
+                tab.url = u
+                tab.webView.loadUrl(u)
+            }
             pushNavState(tab.webView)
             pushPageInfo(tab.webView)
         } else {
@@ -291,6 +319,7 @@ class MainActivity : Activity() {
             evalUi("window.__androidTitleChanged && window.__androidTitleChanged('');")
         }
         notifyTabs()
+        saveTabsState()
     }
 
     private fun closeTab(id: Int) {
@@ -301,7 +330,8 @@ class MainActivity : Activity() {
         val idx = tabs.indexOfFirst { it.id == id }
         if (idx < 0) return
         val tab = tabs[idx]
-        recordClosedTab(tab.url, tab.title)
+        val closedUrl = if (tab.pendingUrl.isNotBlank()) tab.pendingUrl else tab.url
+        recordClosedTab(closedUrl, tab.title)
         try { tabContainer.removeView(tab.webView) } catch (e: Exception) {}
         try { tab.webView.destroy() } catch (e: Exception) {}
         tabs.removeAt(idx)
@@ -318,6 +348,7 @@ class MainActivity : Activity() {
             }
         }
         notifyTabs()
+        saveTabsState()
     }
 
     private fun notifyTabs() {
@@ -336,6 +367,39 @@ class MainActivity : Activity() {
             arr.put(obj)
         }
         return arr.toString()
+    }
+
+    private fun serializeTabsState(): JSONObject {
+        val obj = JSONObject()
+        obj.put("activeIndex", tabs.indexOfFirst { it.id == activeTabId })
+        val arr = JSONArray()
+        for (t in tabs) {
+            val e = JSONObject()
+            e.put("url", if (t.pendingUrl.isNotBlank()) t.pendingUrl else t.url)
+            e.put("title", t.title)
+            arr.put(e)
+        }
+        obj.put("tabs", arr)
+        return obj
+    }
+
+    private fun saveTabsState() {
+        try {
+            prefs.edit().putString("tabs_state", serializeTabsState().toString()).apply()
+        } catch (e: Exception) {
+            Log.e("BrowserBridge", "saveTabsState failed", e)
+        }
+    }
+
+    private fun loadTabsState(): JSONObject? {
+        try {
+            val s = prefs.getString("tabs_state", "") ?: return null
+            if (s.isBlank()) return null
+            val obj = JSONObject(s)
+            val arr = obj.optJSONArray("tabs") ?: return null
+            if (arr.length() > 0) return obj
+        } catch (e: Exception) {}
+        return null
     }
 
     private fun readClosedTabs(): JSONArray {
@@ -452,6 +516,11 @@ class MainActivity : Activity() {
             Log.e("BrowserBridge", "start float service failed", e)
             evalUi("window.__androidFloatError && window.__androidFloatError('浮窗启动失败');")
         }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        saveTabsState()
     }
 
     override fun onResume() {
