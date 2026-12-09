@@ -403,11 +403,22 @@ class FloatService : Service() {
                     lastUrl = url
                     if (!input.hasFocus()) input.setText(url)
                 }
+                wv.postDelayed({ updateFloatNav(backBtn, fwdBtn, wv) }, 100)
             }
         }
 
-        backBtn.setOnClickListener { if (wv.canGoBack()) wv.goBack() }
-        fwdBtn.setOnClickListener { if (wv.canGoForward()) wv.goForward() }
+        backBtn.setOnClickListener {
+            if (wv.canGoBack()) {
+                wv.goBack()
+                wv.postDelayed({ updateFloatNav(backBtn, fwdBtn, wv) }, 300)
+            }
+        }
+        fwdBtn.setOnClickListener {
+            if (wv.canGoForward()) {
+                wv.goForward()
+                wv.postDelayed({ updateFloatNav(backBtn, fwdBtn, wv) }, 300)
+            }
+        }
         refreshBtn.setOnClickListener { wv.reload() }
         input.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_GO) {
