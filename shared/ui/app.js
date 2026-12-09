@@ -254,7 +254,12 @@
   function syncUiHeight() {
     const h = panelOpen !== null ? 2000 : BASE_UI_HEIGHT;
     shell.setUiHeight(h).catch(() => {});
-    panelLayer.style.top = BASE_UI_HEIGHT + 'px';
+    const isAndroid = document.body.classList.contains('android');
+    panelLayer.style.top = isAndroid ? '50px' : BASE_UI_HEIGHT + 'px';
+    const androidBar = document.getElementById('android-tts-bar');
+    if (androidBar) {
+      androidBar.style.visibility = (panelOpen !== null) ? 'hidden' : '';
+    }
     if (window.AndroidBridge && typeof window.AndroidBridge.setOverlayActive === 'function') {
       try { window.AndroidBridge.setOverlayActive(panelOpen !== null); } catch (e) {}
     }
