@@ -531,11 +531,29 @@ class MainActivity : Activity() {
             hide.setPackage(packageName)
             sendBroadcast(hide)
         } catch (e: Exception) {}
+        handleFloatOpenUrl()
         if (pendingFloatStart) {
             pendingFloatStart = false
             if (hasOverlayPermission()) doStartFloat()
             else evalUi("window.__androidFloatError && window.__androidFloatError('未授予悬浮窗权限');")
         }
+    }
+
+    private fun handleFloatOpenUrl() {
+        val target = intent?.getStringExtra("float_open_url")
+        if (target.isNullOrBlank()) return
+        intent.removeExtra("float_open_url")
+        uiWebView.postDelayed({
+            val wv = getActiveWebView()
+            if (wv == null) {
+                createTab(target)
+                return@postDelayed
+            }
+            val cur = wv.url ?: ""
+            val norm = fun(s: String): String = s.replace("^https?://(www\\.)?".toRegex(), "").trimEnd('/')
+            if (norm(cur) == norm(target)) return@postDelayed
+            wv.loadUrl(target)
+        }, 120)
     }
 
     private fun readHistory(): JSONArray {
