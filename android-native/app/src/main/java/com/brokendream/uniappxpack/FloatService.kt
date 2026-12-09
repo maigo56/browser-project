@@ -23,6 +23,7 @@ import android.view.WindowManager
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -42,6 +43,10 @@ class FloatService : Service() {
     private var cardView: FrameLayout? = null
     private var cardLp: WindowManager.LayoutParams? = null
     private var cardWebView: WebView? = null
+    private var cardInput: EditText? = null
+    private var cardBackBtn: TextView? = null
+    private var cardFwdBtn: TextView? = null
+    private var cardTitle: TextView? = null
     private var lastUrl: String = "about:blank"
     private var lastTitle: String = "浮窗浏览器"
     private var tts: android.speech.tts.TextToSpeech? = null
@@ -199,7 +204,9 @@ class FloatService : Service() {
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
-    private fun updateFloatNav(back: TextView, fwd: TextView, wv: WebView) {
+    private fun updateFloatNav(wv: WebView) {
+        val back = cardBackBtn ?: return
+        val fwd = cardFwdBtn ?: return
         back.alpha = if (wv.canGoBack()) 1f else 0.35f
         fwd.alpha = if (wv.canGoForward()) 1f else 0.35f
     }
@@ -211,7 +218,7 @@ class FloatService : Service() {
 
     private fun hideAll() {
         hideBall()
-        hideCard()
+        hideCard(destroy = true)
     }
 
     private fun hideBall() {
@@ -230,6 +237,10 @@ class FloatService : Service() {
             cardWebView = null
             cardView = null
             cardLp = null
+            cardInput = null
+            cardBackBtn = null
+            cardFwdBtn = null
+            cardTitle = null
         }
     }
 
@@ -267,25 +278,28 @@ class FloatService : Service() {
 
     private fun showCard() {
         hideBall()
-        var reuseWv: WebView? = null
+        // 复用旧卡片视图：cardView / cardLp / cardWebView 都还在，直接重新 addView
+        val existing = cardView
+        val existingLp = cardLp
         val existingWv = cardWebView
-        if (existingWv != null) {
-            val cur = existingWv.url ?: ""
-            if (cur == lastUrl || (cur == "about:blank" && lastUrl == "about:blank")) {
-                try { (existingWv.parent as? FrameLayout)?.removeView(existingWv) } catch (e: Exception) {}
-                reuseWv = existingWv
+        if (existing != null && existingLp != null && existingWv != null) {
+            cardTitle?.text = lastTitle
+            cardInput?.let { if (!it.hasFocus()) it.setText(lastUrl) }
+            try {
+                wm.addView(existing, existingLp)
+                updateFloatNav(existingWv)
+                val cur = existingWv.url ?: ""
+                val norm = fun(s: String): String = s.replace("^https?://(www\\.)?".toRegex(), "").trimEnd('/')
+                if (lastUrl != "about:blank" && norm(cur) != norm(lastUrl)) {
+                    existingWv.loadUrl(lastUrl)
+                }
+                return
+            } catch (e: Exception) {
+                Log.e("FloatService", "reuse card failed", e)
+                hideCard(destroy = true)
             }
         }
-        cardView?.let { try { wm.removeView(it) } catch (e: Exception) {} }
-        cardView = null
-        cardLp = null
-        try { tts?.stop() } catch (e: Exception) {}
-        cardTtsBtn = null
-        cardTtsState = "idle"
-        if (reuseWv == null) {
-            cardWebView?.let { try { it.destroy() } catch (e: Exception) {} }
-            cardWebView = null
-        }
+
         val sw = resources.displayMetrics.widthPixels
         val sh = resources.displayMetrics.heightPixels
         val cw = (sw * 0.85).toInt()
@@ -294,22 +308,16 @@ class FloatService : Service() {
         val root = FrameLayout(this)
         root.setBackgroundColor(Color.WHITE)
 
-        val wv: WebView
-        if (reuseWv != null) {
-            wv = reuseWv
-            cardWebView = wv
-        } else {
-            wv = WebView(this)
-            val ws: WebSettings = wv.settings
-            ws.javaScriptEnabled = true
-            ws.domStorageEnabled = true
-            ws.useWideViewPort = true
-            ws.loadWithOverviewMode = true
-            cardWebView = wv
-            wv.addJavascriptInterface(TtsBridge(), "TtsBridge")
-        }
+        val wv = WebView(this)
+        val ws: WebSettings = wv.settings
+        ws.javaScriptEnabled = true
+        ws.domStorageEnabled = true
+        ws.useWideViewPort = true
+        ws.loadWithOverviewMode = true
+        cardWebView = wv
+        wv.addJavascriptInterface(TtsBridge(), "TtsBridge")
+
         val wvLp = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
-        // 顶部让位：44dp 标题栏 + 40dp 地址栏
         wvLp.topMargin = dp(44 + 40)
         root.addView(wv, wvLp)
 
@@ -325,6 +333,7 @@ class FloatService : Service() {
         title.setTextColor(Color.parseColor("#333333"))
         title.maxLines = 1
         title.ellipsize = TextUtils.TruncateAt.END
+        cardTitle = title
         val tlp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         tlp.setMargins(dp(10), 0, dp(6), 0)
         bar.addView(title, tlp)
@@ -368,7 +377,7 @@ class FloatService : Service() {
             setTextColor(Color.parseColor("#555555"))
             gravity = Gravity.CENTER
         }
-        val input = android.widget.EditText(this).apply {
+        val input = EditText(this).apply {
             hint = "输入网址或搜索"
             textSize = 13f
             setSingleLine(true)
@@ -376,6 +385,9 @@ class FloatService : Service() {
             setPadding(dp(10), 0, dp(10), 0)
             imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_GO
         }
+        cardBackBtn = backBtn
+        cardFwdBtn = fwdBtn
+        cardInput = input
 
         addrBar.addView(backBtn, LinearLayout.LayoutParams(dp(36), dp(36)))
         addrBar.addView(fwdBtn, LinearLayout.LayoutParams(dp(36), dp(36)))
@@ -400,15 +412,14 @@ class FloatService : Service() {
             }
         }
 
-
         wv.webViewClient = object : WebViewClient() {
             override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
                 super.onPageStarted(view, url, favicon)
-                updateFloatNav(backBtn, fwdBtn, wv)
+                updateFloatNav(wv)
             }
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
-                updateFloatNav(backBtn, fwdBtn, wv)
+                updateFloatNav(wv)
                 try {
                     val js = assets.open("shared/tts/content-tts.js").bufferedReader().use { it.readText() }
                     val opts = readSettingsForJs()
@@ -419,30 +430,29 @@ class FloatService : Service() {
                 }
                 if (!url.isNullOrBlank() && url != "about:blank") {
                     lastUrl = url
-                    if (!input.hasFocus()) input.setText(url)
+                    cardInput?.let { if (!it.hasFocus()) it.setText(url) }
                 }
             }
             override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
                 super.doUpdateVisitedHistory(view, url, isReload)
-                updateFloatNav(backBtn, fwdBtn, wv)
+                updateFloatNav(wv)
                 if (!url.isNullOrBlank() && url != "about:blank") {
                     lastUrl = url
-                    if (!input.hasFocus()) input.setText(url)
+                    cardInput?.let { if (!it.hasFocus()) it.setText(url) }
                 }
-                wv.postDelayed({ updateFloatNav(backBtn, fwdBtn, wv) }, 100)
             }
         }
 
         backBtn.setOnClickListener {
             if (wv.canGoBack()) {
                 wv.goBack()
-                wv.postDelayed({ updateFloatNav(backBtn, fwdBtn, wv) }, 300)
+                wv.postDelayed({ updateFloatNav(wv) }, 300)
             }
         }
         fwdBtn.setOnClickListener {
             if (wv.canGoForward()) {
                 wv.goForward()
-                wv.postDelayed({ updateFloatNav(backBtn, fwdBtn, wv) }, 300)
+                wv.postDelayed({ updateFloatNav(wv) }, 300)
             }
         }
         refreshBtn.setOnClickListener { wv.reload() }
@@ -461,12 +471,8 @@ class FloatService : Service() {
         }
 
         if (!lastUrl.isNullOrBlank() && lastUrl != "about:blank") input.setText(lastUrl)
-        updateFloatNav(backBtn, fwdBtn, wv)
-        if (reuseWv == null) {
-            wv.loadUrl(lastUrl)
-        } else {
-            wv.postDelayed({ updateFloatNav(backBtn, fwdBtn, wv) }, 100)
-        }
+        updateFloatNav(wv)
+        wv.loadUrl(lastUrl)
 
         val addrLp = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, addrH, Gravity.TOP)
         addrLp.topMargin = bh
@@ -586,23 +592,6 @@ class FloatService : Service() {
             startActivity(i)
         } catch (e: Exception) {
             Log.e("FloatService", "open main failed", e)
-        }
-    }
-
-    override fun onTaskRemoved(rootIntent: Intent?) {
-        super.onTaskRemoved(rootIntent)
-        Log.d("FloatService", "onTaskRemoved: try restart")
-        try {
-            val restart = Intent(applicationContext, FloatService::class.java)
-            restart.setPackage(packageName)
-            val pi = android.app.PendingIntent.getService(
-                this, 1, restart,
-                android.app.PendingIntent.FLAG_ONE_SHOT or android.app.PendingIntent.FLAG_IMMUTABLE
-            )
-            val am = getSystemService(ALARM_SERVICE) as android.app.AlarmManager
-            am.set(android.app.AlarmManager.RTC, System.currentTimeMillis() + 1000, pi)
-        } catch (e: Exception) {
-            Log.e("FloatService", "onTaskRemoved restart failed", e)
         }
     }
 
