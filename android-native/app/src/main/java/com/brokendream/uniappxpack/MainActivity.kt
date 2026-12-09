@@ -524,6 +524,12 @@ class MainActivity : Activity() {
         saveTabsState()
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleFloatOpenUrl()
+    }
+
     override fun onResume() {
         super.onResume()
         try {
@@ -540,20 +546,28 @@ class MainActivity : Activity() {
     }
 
     private fun handleFloatOpenUrl() {
-        val target = intent?.getStringExtra("float_open_url")
+        val target = getIntent()?.getStringExtra("float_open_url")
         if (target.isNullOrBlank()) return
-        intent.removeExtra("float_open_url")
+        getIntent()?.removeExtra("float_open_url")
+        tryOpenFromFloat(target, 0)
+    }
+
+    private fun tryOpenFromFloat(target: String, attempt: Int) {
         uiWebView.postDelayed({
             val wv = getActiveWebView()
             if (wv == null) {
-                createTab(target)
+                if (attempt < 6) {
+                    tryOpenFromFloat(target, attempt + 1)
+                } else {
+                    createTab(target)
+                }
                 return@postDelayed
             }
             val cur = wv.url ?: ""
             val norm = fun(s: String): String = s.replace("^https?://(www\\.)?".toRegex(), "").trimEnd('/')
             if (norm(cur) == norm(target)) return@postDelayed
             wv.loadUrl(target)
-        }, 120)
+        }, 150)
     }
 
     private fun readHistory(): JSONArray {
