@@ -310,6 +310,7 @@ class MainActivity : Activity() {
                 tab.pendingUrl = ""
                 tab.url = u
                 tab.webView.loadUrl(u)
+                evalUi("window.__androidUrlChanged && window.__androidUrlChanged(" + JSONObject.quote(u) + ");")
             }
             pushNavState(tab.webView)
             pushPageInfo(tab.webView)
@@ -362,7 +363,7 @@ class MainActivity : Activity() {
             val obj = JSONObject()
             obj.put("id", tab.id)
             obj.put("title", if (tab.title.isBlank()) "新标签页" else tab.title)
-            obj.put("url", tab.url)
+            obj.put("url", if (tab.pendingUrl.isNotBlank()) tab.pendingUrl else tab.url)
             obj.put("active", tab.id == activeTabId)
             arr.put(obj)
         }

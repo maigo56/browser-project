@@ -377,7 +377,8 @@ function sendToUi(channel, payload) {
 }
 
 function tabSnapshot(t) {
-  return { id: t.id, title: t.title || '新标签页', url: t.url || '', active: t.id === activeTabId };
+  const u = (t.pendingUrl && t.pendingUrl !== 'about:blank') ? t.pendingUrl : (t.url || '');
+  return { id: t.id, title: t.title || '新标签页', url: u, active: t.id === activeTabId };
 }
 
 function notifyTabs() {
