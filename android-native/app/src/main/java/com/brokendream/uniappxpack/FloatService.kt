@@ -554,6 +554,7 @@ class FloatService : Service() {
             } else if (lastUrl.isNotBlank() && lastUrl != "about:blank") {
                 i.putExtra("float_open_url", lastUrl)
             }
+            hideCard(destroy = false)
             startActivity(i)
         } catch (e: Exception) {
             Log.e("FloatService", "open main failed", e)
