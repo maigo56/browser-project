@@ -316,7 +316,7 @@ function createWindow() {
     if (tabs.length > 0) return;
     const saved = loadTabsState();
     if (saved && saved.tabs && saved.tabs.length > 0) {
-      saved.tabs.forEach(t => createTab(t.url || '', { deferLoad: true }));
+      saved.tabs.forEach(t => createTab(t.url || '', { deferLoad: true, title: t.title || '' }));
       const idx = (typeof saved.activeIndex === 'number' && saved.activeIndex >= 0 && saved.activeIndex < tabs.length) ? saved.activeIndex : 0;
       if (tabs[idx]) switchTab(tabs[idx].id);
     } else {
@@ -474,6 +474,7 @@ function attachShortcutHandler(wc) {
 
 function createTab(url, options) {
   const deferLoad = options && options.deferLoad;
+  const initialTitle = (options && options.title) || '新标签页';
   // 从无标签状态恢复时，把 uiView 高度收回顶栏，让网页层正常显示
   if (tabs.length === 0) {
     setUiHeight(TOP_UI_HEIGHT);
@@ -499,7 +500,7 @@ function createTab(url, options) {
     mainWindow.contentView.addChildView(view);
   }
 
-  const tab = { id, view, title: '新标签页', url: deferLoad ? 'about:blank' : (url || ''), pendingUrl: deferLoad ? (url || '') : '' };
+  const tab = { id, view, title: initialTitle, url: deferLoad ? 'about:blank' : (url || ''), pendingUrl: deferLoad ? (url || '') : '' };
   tabs.push(tab);
   if (deferLoad) { try { view.setVisible(false); } catch (e) {} }
 
@@ -513,7 +514,8 @@ function createTab(url, options) {
   });
 
   view.webContents.on('page-title-updated', (e, title) => {
-    tab.title = title;
+    if (tab.pendingUrl && !title) return;
+    tab.title = title || tab.title;
     notifyTabs();
     const u = view.webContents.getURL();
     if (u && title) updateLastHistoryTitle(u, title);
@@ -543,7 +545,7 @@ function createTab(url, options) {
   view.webContents.loadURL(target).catch(() => {});
 
   if (!deferLoad) switchTab(id);
-  saveTabsState();
+  if (!deferLoad) saveTabsState();
   return id;
 }
 
