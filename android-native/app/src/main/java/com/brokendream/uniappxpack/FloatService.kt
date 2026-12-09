@@ -462,7 +462,11 @@ class FloatService : Service() {
 
         if (!lastUrl.isNullOrBlank() && lastUrl != "about:blank") input.setText(lastUrl)
         updateFloatNav(backBtn, fwdBtn, wv)
-        wv.loadUrl(lastUrl)
+        if (reuseWv == null) {
+            wv.loadUrl(lastUrl)
+        } else {
+            wv.postDelayed({ updateFloatNav(backBtn, fwdBtn, wv) }, 100)
+        }
 
         val addrLp = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, addrH, Gravity.TOP)
         addrLp.topMargin = bh
