@@ -67,13 +67,174 @@ function resolveUiPath() {
   return path.join(__dirname, '..', 'shared', 'ui', 'index.html');
 }
 
-// ── 收藏持久化 ──
+// ── 书签持久化（树结构：文件夹 + 书签）──
+// 数据格式：[{type, id, ...}]
+//   folder: {type:"folder", id:"f_N", name, parentId, createdAt}
+//   bookmark: {type:"bookmark", id:"b_N", title, url, parentId, tags:[], addedAt}
+// parentId 为 null 表示根目录，数组顺序即同级显示顺序
 const bookmarksPath = path.join(userDataDir, 'bookmarks.json');
-function readBookmarks() {
-  try { return JSON.parse(fs.readFileSync(bookmarksPath, 'utf8')); } catch (e) { return []; }
+let nextBookmarkId = 1;
+let nextFolderId = 1;
+
+function scanBookmarkIds(list) {
+  for (const item of list) {
+    if (!item || !item.id) continue;
+    const sid = String(item.id);
+    if (item.type === 'bookmark' && sid.startsWith('b_')) {
+      const n = parseInt(sid.substring(2), 10);
+      if (n >= nextBookmarkId) nextBookmarkId = n + 1;
+    }
+    if (item.type === 'folder' && sid.startsWith('f_')) {
+      const n = parseInt(sid.substring(2), 10);
+      if (n >= nextFolderId) nextFolderId = n + 1;
+    }
+  }
 }
+
+function readBookmarks() {
+  try {
+    const data = JSON.parse(fs.readFileSync(bookmarksPath, 'utf8'));
+    if (!Array.isArray(data)) return [];
+    if (data.length > 0 && !data[0].type) return [];
+    scanBookmarkIds(data);
+    return data;
+  } catch (e) { return []; }
+}
+
 function writeBookmarks(list) {
   try { fs.writeFileSync(bookmarksPath, JSON.stringify(list, null, 2), 'utf8'); return true; } catch (e) { return false; }
+}
+
+function collectDescendantIds(list, folderId) {
+  const ids = [folderId];
+  const queue = [folderId];
+  while (queue.length > 0) {
+    const cur = queue.shift();
+    for (const item of list) {
+      if (item.parentId === cur) {
+        ids.push(item.id);
+        if (item.type === 'folder') queue.push(item.id);
+      }
+    }
+  }
+  return ids;
+}
+
+function isDescendantFolder(list, ancestorId, nodeId) {
+  let cur = list.find(x => x.id === nodeId);
+  while (cur && cur.parentId) {
+    if (cur.parentId === ancestorId) return true;
+    cur = list.find(x => x.id === cur.parentId);
+  }
+  return false;
+}
+
+function addBookmarkFs(bm) {
+  const list = readBookmarks();
+  const id = 'b_' + (nextBookmarkId++);
+  const entry = {
+    type: 'bookmark',
+    id,
+    title: (bm && bm.title) || (bm && bm.url) || '',
+    url: (bm && bm.url) || '',
+    parentId: (bm && bm.parentId) || null,
+    tags: Array.isArray(bm && bm.tags) ? bm.tags.filter(t => typeof t === 'string' && t.trim()) : [],
+    addedAt: Date.now()
+  };
+  list.push(entry);
+  writeBookmarks(list);
+  return list;
+}
+
+function updateBookmarkFs(id, patch) {
+  const list = readBookmarks();
+  const item = list.find(x => x.id === id);
+  if (!item) return list;
+  if (patch && typeof patch.title === 'string') item.title = patch.title;
+  if (patch && typeof patch.url === 'string') item.url = patch.url;
+  if (patch && patch.parentId !== undefined) item.parentId = patch.parentId || null;
+  if (patch && Array.isArray(patch.tags)) {
+    item.tags = patch.tags.filter(t => typeof t === 'string' && t.trim());
+  }
+  writeBookmarks(list);
+  return list;
+}
+
+function removeBookmarkFs(id) {
+  const list = readBookmarks();
+  const newList = list.filter(x => x.id !== id);
+  writeBookmarks(newList);
+  return newList;
+}
+
+function moveBookmarkFs(id, newParentId, beforeId) {
+  const list = readBookmarks();
+  const idx = list.findIndex(x => x.id === id);
+  if (idx < 0) return list;
+  const item = list[idx];
+  const targetParent = newParentId || null;
+  if (item.type === 'folder' && targetParent && isDescendantFolder(list, id, targetParent)) {
+    return list;
+  }
+  list.splice(idx, 1);
+  item.parentId = targetParent;
+  let insertIdx = list.length;
+  if (beforeId) {
+    const beforeIdx = list.findIndex(x => x.id === beforeId);
+    if (beforeIdx >= 0) insertIdx = beforeIdx;
+  }
+  list.splice(insertIdx, 0, item);
+  writeBookmarks(list);
+  return list;
+}
+
+function createFolderFs(name, parentId) {
+  const list = readBookmarks();
+  const id = 'f_' + (nextFolderId++);
+  list.push({
+    type: 'folder',
+    id,
+    name: name || '新建文件夹',
+    parentId: parentId || null,
+    createdAt: Date.now()
+  });
+  writeBookmarks(list);
+  return list;
+}
+
+function renameFolderFs(id, name) {
+  const list = readBookmarks();
+  const item = list.find(x => x.id === id && x.type === 'folder');
+  if (item) { item.name = name || item.name; writeBookmarks(list); }
+  return list;
+}
+
+function deleteFolderFs(id) {
+  const list = readBookmarks();
+  const folder = list.find(x => x.id === id && x.type === 'folder');
+  if (!folder) return list;
+  const toDelete = collectDescendantIds(list, id);
+  const set = new Set(toDelete);
+  const newList = list.filter(x => !set.has(x.id));
+  writeBookmarks(newList);
+  return newList;
+}
+
+function getBookmarkTagsFs() {
+  const list = readBookmarks();
+  const set = new Set();
+  for (const item of list) {
+    if (item.type === 'bookmark' && Array.isArray(item.tags)) {
+      for (const t of item.tags) if (typeof t === 'string' && t.trim()) set.add(t.trim());
+    }
+  }
+  return Array.from(set).sort();
+}
+
+function findBookmarkByUrlFs(url) {
+  if (!url) return null;
+  const list = readBookmarks();
+  return list.find(x => x.type === 'bookmark' && x.url === url) || null;
 }
 
 // ── 朗读设置持久化 ──
@@ -712,18 +873,27 @@ ipcMain.handle('tab:reload', () => {
   if (tab) tab.view.webContents.reload();
 });
 
-// ── IPC：收藏 ──
+// ── IPC：书签（新接口）──
+ipcMain.handle('bookmarks:get-all', () => readBookmarks());
+ipcMain.handle('bookmarks:add', (e, bm) => addBookmarkFs(bm));
+ipcMain.handle('bookmarks:update', (e, id, patch) => updateBookmarkFs(id, patch));
+ipcMain.handle('bookmarks:remove', (e, id) => removeBookmarkFs(id));
+ipcMain.handle('bookmarks:move', (e, id, newParentId, beforeId) => moveBookmarkFs(id, newParentId, beforeId));
+ipcMain.handle('bookmarks:get-tags', () => getBookmarkTagsFs());
+ipcMain.handle('bookmarks:find-by-url', (e, url) => findBookmarkByUrlFs(url));
+ipcMain.handle('folders:create', (e, name, parentId) => createFolderFs(name, parentId));
+ipcMain.handle('folders:rename', (e, id, name) => renameFolderFs(id, name));
+ipcMain.handle('folders:delete', (e, id) => deleteFolderFs(id));
+
+// 旧接口兼容（前端已不用，保留兜底）
 ipcMain.handle('app:get-bookmarks', () => readBookmarks());
-ipcMain.handle('app:add-bookmark', (e, bm) => {
-  const list = readBookmarks();
-  const entry = { title: bm.title || bm.url || '', url: bm.url || '', addedAt: Date.now() };
-  list.push(entry);
-  writeBookmarks(list);
-  return list;
-});
+ipcMain.handle('app:add-bookmark', (e, bm) => addBookmarkFs(bm));
 ipcMain.handle('app:remove-bookmark', (e, idx) => {
   const list = readBookmarks();
-  if (idx >= 0 && idx < list.length) { list.splice(idx, 1); writeBookmarks(list); }
+  if (idx >= 0 && idx < list.length) {
+    const item = list[idx];
+    return removeBookmarkFs(item.id);
+  }
   return list;
 });
 
