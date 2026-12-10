@@ -335,6 +335,10 @@
     tabsEl.innerHTML = '';
     if (!lastTabs.length) {
       addrInput.value = '';
+      if (lastActiveUrlForBm !== '') {
+        lastActiveUrlForBm = '';
+        updateBookmarkButtonState();
+      }
       return;
     }
     if (nextActive && document.activeElement !== addrInput) {
@@ -512,7 +516,7 @@
 
   // ── 书签编辑弹窗 ──
   let bmEditState = { mode: 'add', bookmark: null, tags: [] };
-  let lastActiveUrlForBm = '';
+  let lastActiveUrlForBm = null;
 
   function buildFolderPath(list, folderId) {
     const parts = [];
