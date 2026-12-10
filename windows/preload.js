@@ -37,6 +37,18 @@ contextBridge.exposeInMainWorld('browserShell', {
   addBookmark: (bm) => ipcRenderer.invoke('app:add-bookmark', bm),
   removeBookmark: (idx) => ipcRenderer.invoke('app:remove-bookmark', idx),
 
+  // 书签树接口
+  getBookmarksTree: () => ipcRenderer.invoke('bookmarks:get-all'),
+  addBookmarkWithParent: (bm) => ipcRenderer.invoke('bookmarks:add', bm),
+  updateBookmark: (id, patch) => ipcRenderer.invoke('bookmarks:update', id, patch),
+  removeBookmarkById: (id) => ipcRenderer.invoke('bookmarks:remove', id),
+  moveBookmark: (id, newParentId, beforeId) => ipcRenderer.invoke('bookmarks:move', id, newParentId, beforeId),
+  getBookmarkTags: () => ipcRenderer.invoke('bookmarks:get-tags'),
+  findBookmarkByUrl: (url) => ipcRenderer.invoke('bookmarks:find-by-url', url),
+  createFolder: (name, parentId) => ipcRenderer.invoke('folders:create', name, parentId),
+  renameFolder: (id, name) => ipcRenderer.invoke('folders:rename', id, name),
+  deleteFolder: (id) => ipcRenderer.invoke('folders:delete', id),
+
   // ── 事件订阅 ──
   onTabsUpdated: (callback) => {
     if (typeof callback !== 'function') return () => {};
