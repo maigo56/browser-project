@@ -271,6 +271,15 @@
   const historyDelToday = $('history-del-today');
   const historyDelWeek = $('history-del-week');
   const historyDelAll = $('history-del-all');
+  const bookmarkEditPanel = $('bookmark-edit-panel');
+  const bmEditTitle = $('bm-edit-title');
+  const bmEditName = $('bm-edit-name');
+  const bmEditParent = $('bm-edit-parent');
+  const bmBtnSecondary = $('bm-btn-secondary');
+  const bmBtnPrimary = $('bm-btn-primary');
+  const bmTagInput = $('bm-tag-input');
+  const bmTagsWrap = $('bm-tags-wrap');
+  const bmTagDropdown = $('bm-tag-dropdown');
   const setTtsEngine = $('set-tts-engine');
   const setTtsRate = $('set-tts-rate');
   const setTtsRateVal = $('set-tts-rate-val');
@@ -350,6 +359,11 @@
       el.addEventListener('click', () => shell.switchTab(t.id));
       tabsEl.appendChild(el);
     });
+    const activeUrl = nextActive ? (nextActive.url || '') : '';
+    if (activeUrl !== lastActiveUrlForBm) {
+      lastActiveUrlForBm = activeUrl;
+      updateBookmarkButtonState();
+    }
   }
 
   shell.onTabsUpdated(renderTabs);
@@ -472,11 +486,13 @@
     historySubmenuPanel.classList.toggle('hidden', name !== 'history-submenu');
     closedTabsPanel.classList.toggle('hidden', name !== 'closed-tabs');
     historyPanel.classList.toggle('hidden', name !== 'history');
+    bookmarkEditPanel.classList.toggle('hidden', name !== 'bookmark-edit');
     syncUiHeight();
     if (name === 'bookmark') renderBookmarks();
     if (name === 'tab') renderTabPanel();
     if (name === 'closed-tabs') renderClosedTabs();
     if (name === 'history') renderHistory();
+    if (name === 'bookmark-edit') renderBookmarkEdit();
   }
 
   async function closePanel() {
@@ -490,7 +506,164 @@
     historySubmenuPanel.classList.add('hidden');
     closedTabsPanel.classList.add('hidden');
     historyPanel.classList.add('hidden');
+    bookmarkEditPanel.classList.add('hidden');
     syncUiHeight();
+  }
+
+  // ── 书签编辑弹窗 ──
+  let bmEditState = { mode: 'add', bookmark: null, tags: [] };
+  let lastActiveUrlForBm = '';
+
+  function buildFolderPath(list, folderId) {
+    const parts = [];
+    let cur = folderId;
+    let safety = 0;
+    while (cur && safety < 50) {
+      const item = list.find(x => x.id === cur);
+      if (!item) break;
+      parts.unshift(item.name || '文件夹');
+      cur = item.parentId;
+      safety++;
+    }
+    return parts;
+  }
+
+  function buildFolderOptions(list) {
+    const opts = [{ id: '', label: '根目录' }];
+    const folders = (list || []).filter(x => x.type === 'folder');
+    folders.forEach(f => {
+      const path = buildFolderPath(list, f.id);
+      const depth = Math.max(0, path.length - 1);
+      const indent = '　'.repeat(depth);
+      opts.push({ id: f.id, label: indent + (f.name || '文件夹') });
+    });
+    return opts;
+  }
+
+  function openBookmarkEdit(mode, bookmark) {
+    bmEditState.mode = mode;
+    bmEditState.bookmark = bookmark || null;
+    bmEditState.tags = bookmark && Array.isArray(bookmark.tags) ? bookmark.tags.slice() : [];
+    openPanel('bookmark-edit');
+  }
+
+  function renderBookmarkEdit() {
+    const isEdit = bmEditState.mode === 'edit';
+    if (bmEditTitle) bmEditTitle.textContent = isEdit ? '编辑书签' : '添加书签';
+    const active = lastTabs.find(t => t.active);
+    const curUrl = active ? active.url : '';
+    const curTitle = active ? (active.title || '') : '';
+    if (bmEditName) bmEditName.value = isEdit ? (bmEditState.bookmark.title || '') : (curTitle || curUrl || '');
+    shell.getBookmarksTree().then((list) => {
+      const opts = buildFolderOptions(list);
+      if (bmEditParent) {
+        bmEditParent.innerHTML = '';
+        opts.forEach(o => {
+          const el = document.createElement('option');
+          el.value = o.id;
+          el.textContent = o.label;
+          bmEditParent.appendChild(el);
+        });
+        const curParent = isEdit ? (bmEditState.bookmark.parentId || '') : '';
+        bmEditParent.value = curParent;
+      }
+    }).catch(() => {});
+    if (bmBtnSecondary) bmBtnSecondary.textContent = isEdit ? '移除' : '取消';
+    if (bmBtnPrimary) bmBtnPrimary.textContent = isEdit ? '保存' : '完成';
+    if (bmBtnSecondary) {
+      bmBtnSecondary.classList.toggle('danger', isEdit);
+      bmBtnSecondary.classList.toggle('secondary', !isEdit);
+    }
+    if (bmBtnPrimary) {
+      bmBtnPrimary.classList.toggle('primary', true);
+    }
+    renderBmTagChips();
+  }
+
+  function renderBmTagChips() {
+    if (!bmTagsWrap) return;
+    const chips = bmTagsWrap.querySelectorAll('.bm-tag-chip');
+    chips.forEach(c => c.remove());
+    const input = bmTagInput;
+    bmEditState.tags.forEach((t, idx) => {
+      const chip = document.createElement('span');
+      chip.className = 'bm-tag-chip';
+      const label = document.createElement('span');
+      label.textContent = t;
+      const x = document.createElement('span');
+      x.className = 'bm-tag-x';
+      x.textContent = '✕';
+      x.addEventListener('click', () => {
+        bmEditState.tags.splice(idx, 1);
+        renderBmTagChips();
+      });
+      chip.appendChild(label);
+      chip.appendChild(x);
+      if (input && input.parentNode === bmTagsWrap) {
+        bmTagsWrap.insertBefore(chip, input);
+      } else {
+        bmTagsWrap.appendChild(chip);
+      }
+    });
+  }
+
+  if (bmBtnSecondary) {
+    bmBtnSecondary.addEventListener('click', async () => {
+      if (bmEditState.mode === 'edit' && bmEditState.bookmark) {
+        await shell.removeBookmarkById(bmEditState.bookmark.id).catch(() => {});
+        closePanel();
+        updateBookmarkButtonState();
+      } else {
+        closePanel();
+      }
+    });
+  }
+
+  if (bmBtnPrimary) {
+    bmBtnPrimary.addEventListener('click', async () => {
+      const active = lastTabs.find(t => t.active);
+      const curUrl = active ? active.url : '';
+      const name = (bmEditName && bmEditName.value.trim()) || (active ? (active.title || curUrl) : '');
+      const parentId = bmEditParent ? (bmEditParent.value || '') : '';
+      const tags = bmEditState.tags.slice();
+      try {
+        if (bmEditState.mode === 'edit' && bmEditState.bookmark) {
+          await shell.updateBookmark(bmEditState.bookmark.id, { title: name, parentId, tags });
+        } else {
+          if (!curUrl || curUrl === 'about:blank') {
+            toast('当前没有可收藏的页面', 2000);
+            return;
+          }
+          await shell.addBookmarkWithParent({ title: name, url: curUrl, parentId, tags });
+          toast('已添加到书签', 1500);
+        }
+        closePanel();
+        updateBookmarkButtonState();
+      } catch (err) {
+        toast('保存失败', 2000);
+      }
+    });
+  }
+
+  async function updateBookmarkButtonState() {
+    const active = lastTabs.find(t => t.active);
+    const url = active ? active.url : '';
+    let exists = false;
+    if (url && url !== 'about:blank') {
+      const bm = await shell.findBookmarkByUrl(url).catch(() => null);
+      exists = !!bm;
+    }
+    const icon = exists ? '★' : '☆';
+    const color = exists ? '#f5a623' : '';
+    if (btnBookmark) {
+      btnBookmark.textContent = icon;
+      btnBookmark.style.color = color;
+    }
+    const dockBm = document.getElementById('dock-bookmark');
+    if (dockBm) {
+      dockBm.textContent = icon;
+      dockBm.style.color = color;
+    }
   }
 
   // ── 收藏 ──
@@ -547,17 +720,9 @@
       openPanel('bookmark');
       return;
     }
-    const list = await shell.getBookmarks().catch(() => []);
-    if (list.some(b => b.url === active.url)) {
-      openPanel('bookmark');
-      return;
-    }
-    try {
-      await shell.addBookmark({ title: active.title || active.url, url: active.url });
-      toast('已收藏', 1500);
-    } catch (err) {
-      toast('收藏失败', 2000);
-    }
+    const existing = await shell.findBookmarkByUrl(active.url).catch(() => null);
+    if (existing) openBookmarkEdit('edit', existing);
+    else openBookmarkEdit('add', null);
   });
 
   btnMenu.addEventListener('click', () => openPanel('menu'));
