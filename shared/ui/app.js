@@ -607,6 +607,128 @@
     });
   }
 
+  let bmTagCandidates = [];
+  let bmTagActiveIndex = -1;
+
+  async function refreshBmTagCandidates() {
+    try {
+      const list = await shell.getBookmarkTags();
+      bmTagCandidates = Array.isArray(list) ? list : [];
+    } catch (e) { bmTagCandidates = []; }
+  }
+
+  function renderBmTagDropdown(query) {
+    if (!bmTagDropdown) return;
+    const q = (query || '').trim().toLowerCase();
+    const selected = new Set(bmEditState.tags.map(t => t.toLowerCase()));
+    const matched = bmTagCandidates.filter(t => {
+      if (selected.has(t.toLowerCase())) return false;
+      if (!q) return true;
+      return t.toLowerCase().includes(q);
+    }).slice(0, 8);
+    bmTagActiveIndex = -1;
+    if (matched.length === 0) {
+      bmTagDropdown.classList.add('hidden');
+      bmTagDropdown.innerHTML = '';
+      return;
+    }
+    bmTagDropdown.innerHTML = '';
+    matched.forEach((t, i) => {
+      const el = document.createElement('div');
+      el.className = 'bm-tag-option';
+      el.textContent = t;
+      el.dataset.idx = String(i);
+      el.addEventListener('mousedown', (ev) => {
+        ev.preventDefault();
+        addBmTag(t);
+      });
+      bmTagDropdown.appendChild(el);
+    });
+    bmTagDropdown.classList.remove('hidden');
+    bmTagDropdown._matched = matched;
+  }
+
+  function addBmTag(t) {
+    const tag = (t || '').trim();
+    if (!tag) return;
+    const lower = tag.toLowerCase();
+    if (bmEditState.tags.some(x => x.toLowerCase() === lower)) {
+      if (bmTagInput) bmTagInput.value = '';
+      if (bmTagDropdown) bmTagDropdown.classList.add('hidden');
+      return;
+    }
+    bmEditState.tags.push(tag);
+    renderBmTagChips();
+    if (bmTagInput) bmTagInput.value = '';
+    if (bmTagDropdown) bmTagDropdown.classList.add('hidden');
+    if (bmTagInput) bmTagInput.focus();
+  }
+
+  if (bmTagInput) {
+    bmTagInput.addEventListener('focus', async () => {
+      await refreshBmTagCandidates();
+      renderBmTagDropdown(bmTagInput.value);
+    });
+    bmTagInput.addEventListener('input', () => {
+      renderBmTagDropdown(bmTagInput.value);
+    });
+    bmTagInput.addEventListener('keydown', (e) => {
+      const matched = (bmTagDropdown && bmTagDropdown._matched) || [];
+      if (e.key === 'ArrowDown') {
+        if (matched.length === 0) return;
+        e.preventDefault();
+        bmTagActiveIndex = Math.min(bmTagActiveIndex + 1, matched.length - 1);
+        highlightBmTagOption();
+        return;
+      }
+      if (e.key === 'ArrowUp') {
+        if (matched.length === 0) return;
+        e.preventDefault();
+        bmTagActiveIndex = Math.max(bmTagActiveIndex - 1, -1);
+        highlightBmTagOption();
+        return;
+      }
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        if (bmTagActiveIndex >= 0 && matched[bmTagActiveIndex]) {
+          addBmTag(matched[bmTagActiveIndex]);
+        } else {
+          addBmTag(bmTagInput.value);
+        }
+        return;
+      }
+      if (e.key === 'Escape') {
+        if (bmTagDropdown) bmTagDropdown.classList.add('hidden');
+        return;
+      }
+      if (e.key === 'Backspace' && bmTagInput.value === '' && bmEditState.tags.length > 0) {
+        bmEditState.tags.pop();
+        renderBmTagChips();
+        return;
+      }
+    });
+    bmTagInput.addEventListener('blur', () => {
+      setTimeout(() => {
+        if (bmTagDropdown) bmTagDropdown.classList.add('hidden');
+      }, 150);
+    });
+  }
+
+  function highlightBmTagOption() {
+    if (!bmTagDropdown) return;
+    const opts = bmTagDropdown.querySelectorAll('.bm-tag-option');
+    opts.forEach((el, i) => {
+      if (i === bmTagActiveIndex) el.style.background = '#e8f1fb';
+      else el.style.background = '';
+    });
+  }
+
+  if (bmTagsWrap) {
+    bmTagsWrap.addEventListener('click', (e) => {
+      if (e.target === bmTagsWrap && bmTagInput) bmTagInput.focus();
+    });
+  }
+
   if (bmBtnSecondary) {
     bmBtnSecondary.addEventListener('click', async () => {
       if (bmEditState.mode === 'edit' && bmEditState.bookmark) {
