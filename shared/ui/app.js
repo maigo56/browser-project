@@ -830,49 +830,201 @@
   }
 
   // ── 收藏 ──
+  const bmCollapsed = {};
+
+  function countFolderItems(list, folderId) {
+    let n = 0;
+    for (const x of list) {
+      if (x.parentId === folderId) {
+        n += 1;
+        if (x.type === 'folder') n += countFolderItems(list, x.id);
+      }
+    }
+    return n;
+  }
+
+  function makeBmBookmarkItem(bm, depth) {
+    const item = document.createElement('div');
+    item.className = 'bm-item';
+    item.style.paddingLeft = (16 + depth * 16) + 'px';
+    item.draggable = true;
+    item.dataset.bmId = bm.id;
+    item.dataset.bmType = 'bookmark';
+    const main = document.createElement('div');
+    main.className = 'bm-main';
+    const title = document.createElement('div');
+    title.className = 'bm-title';
+    title.textContent = bm.title || bm.url || '未命名';
+    title.title = bm.title || '';
+    const url = document.createElement('div');
+    url.className = 'bm-url';
+    url.textContent = bm.url || '';
+    url.title = bm.url || '';
+    main.appendChild(title);
+    main.appendChild(url);
+    const del = document.createElement('span');
+    del.className = 'bm-del';
+    del.textContent = '✕';
+    del.title = '删除';
+    del.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      await shell.removeBookmarkById(bm.id).catch(() => {});
+      renderBookmarks();
+      updateBookmarkButtonState();
+    });
+    item.appendChild(main);
+    item.appendChild(del);
+    item.addEventListener('click', () => {
+      if (bm.url) shell.createTab(bm.url).catch(() => {});
+      closePanel();
+    });
+    return item;
+  }
+
+  function makeBmFolderItem(folder, depth, list) {
+    const wrap = document.createElement('div');
+    const isCollapsed = !!bmCollapsed[folder.id];
+    const header = document.createElement('div');
+    header.className = 'bm-folder';
+    header.style.paddingLeft = (12 + depth * 16) + 'px';
+    header.draggable = true;
+    header.dataset.bmId = folder.id;
+    header.dataset.bmType = 'folder';
+    const toggle = document.createElement('span');
+    toggle.className = 'bm-folder-toggle';
+    toggle.textContent = isCollapsed ? '▶' : '▼';
+    const icon = document.createElement('span');
+    icon.className = 'bm-folder-icon';
+    icon.textContent = '📁';
+    const name = document.createElement('span');
+    name.className = 'bm-folder-name';
+    name.textContent = folder.name || '文件夹';
+    name.title = '双击重命名';
+    const count = document.createElement('span');
+    count.className = 'bm-folder-count';
+    count.textContent = String(countFolderItems(list, folder.id));
+    const delBtn = document.createElement('span');
+    delBtn.className = 'bm-folder-del';
+    delBtn.textContent = '✕';
+    delBtn.title = '删除文件夹及其全部内容';
+    delBtn.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      if (!window.confirm('删除文件夹「' + (folder.name || '') + '」及其全部内容？')) return;
+      await shell.deleteFolder(folder.id).catch(() => {});
+      renderBookmarks();
+      updateBookmarkButtonState();
+    });
+    header.appendChild(toggle);
+    header.appendChild(icon);
+    header.appendChild(name);
+    header.appendChild(count);
+    header.appendChild(delBtn);
+    header.addEventListener('click', (e) => {
+      if (e.target === delBtn) return;
+      bmCollapsed[folder.id] = !isCollapsed;
+      renderBookmarks();
+    });
+    name.addEventListener('dblclick', async (e) => {
+      e.stopPropagation();
+      const next = window.prompt('重命名文件夹', folder.name || '');
+      if (next === null) return;
+      const trimmed = next.trim();
+      if (!trimmed) return;
+      await shell.renameFolder(folder.id, trimmed).catch(() => {});
+      renderBookmarks();
+    });
+    wrap.appendChild(header);
+    if (!isCollapsed) {
+      const children = list.filter(x => x.parentId === folder.id);
+      for (const child of children) {
+        if (child.type === 'folder') {
+          wrap.appendChild(makeBmFolderItem(child, depth + 1, list));
+        } else {
+          wrap.appendChild(makeBmBookmarkItem(child, depth + 1));
+        }
+      }
+    }
+    return wrap;
+  }
+
   function renderBookmarks() {
-    shell.getBookmarks().then((list) => {
+    if (typeof shell.getBookmarksTree !== 'function') {
+      shell.getBookmarks().then((list) => renderBookmarkListFallback(list)).catch(() => {
+        bookmarkList.innerHTML = '<div class="bm-empty">读取失败</div>';
+      });
+      return;
+    }
+    shell.getBookmarksTree().then((list) => {
       bookmarkList.innerHTML = '';
       if (!list || !list.length) {
         const empty = document.createElement('div');
         empty.className = 'bm-empty';
-        empty.textContent = '暂无收藏';
+        empty.textContent = '暂无书签';
         bookmarkList.appendChild(empty);
         return;
       }
-      list.forEach((bm, idx) => {
-        const item = document.createElement('div');
-        item.className = 'bm-item';
-        const main = document.createElement('div');
-        main.className = 'bm-main';
-        const title = document.createElement('div');
-        title.className = 'bm-title';
-        title.textContent = bm.title || bm.url;
-        title.title = bm.title || bm.url;
-        const url = document.createElement('div');
-        url.className = 'bm-url';
-        url.textContent = bm.url;
-        main.appendChild(title);
-        main.appendChild(url);
-        const del = document.createElement('span');
-        del.className = 'bm-del';
-        del.textContent = '✕';
-        del.title = '删除';
-        del.addEventListener('click', async (e) => {
-          e.stopPropagation();
-          await shell.removeBookmark(idx).catch(() => {});
-          renderBookmarks();
-        });
-        item.appendChild(main);
-        item.appendChild(del);
-        item.addEventListener('click', () => {
-          shell.createTab(bm.url).catch(() => {});
-          closePanel();
-        });
-        bookmarkList.appendChild(item);
-      });
+      const roots = list.filter(x => !x.parentId);
+      for (const node of roots) {
+        if (node.type === 'folder') {
+          bookmarkList.appendChild(makeBmFolderItem(node, 0, list));
+        } else {
+          bookmarkList.appendChild(makeBmBookmarkItem(node, 0));
+        }
+      }
     }).catch(() => {
       bookmarkList.innerHTML = '<div class="bm-empty">读取失败</div>';
+    });
+  }
+
+  function renderBookmarkListFallback(list) {
+    bookmarkList.innerHTML = '';
+    if (!list || !list.length) {
+      const empty = document.createElement('div');
+      empty.className = 'bm-empty';
+      empty.textContent = '暂无书签';
+      bookmarkList.appendChild(empty);
+      return;
+    }
+    list.forEach((bm, idx) => {
+      const item = document.createElement('div');
+      item.className = 'bm-item';
+      const main = document.createElement('div');
+      main.className = 'bm-main';
+      const title = document.createElement('div');
+      title.className = 'bm-title';
+      title.textContent = bm.title || bm.url;
+      const url = document.createElement('div');
+      url.className = 'bm-url';
+      url.textContent = bm.url || '';
+      main.appendChild(title);
+      main.appendChild(url);
+      const del = document.createElement('span');
+      del.className = 'bm-del';
+      del.textContent = '✕';
+      del.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        await shell.removeBookmark(idx).catch(() => {});
+        renderBookmarks();
+      });
+      item.appendChild(main);
+      item.appendChild(del);
+      item.addEventListener('click', () => {
+        if (bm.url) shell.createTab(bm.url).catch(() => {});
+        closePanel();
+      });
+      bookmarkList.appendChild(item);
+    });
+  }
+
+  const bmNewFolderBtn = document.getElementById('bm-new-folder');
+  if (bmNewFolderBtn) {
+    bmNewFolderBtn.addEventListener('click', async () => {
+      const name = window.prompt('新建文件夹名称', '新建文件夹');
+      if (name === null) return;
+      const trimmed = name.trim();
+      if (!trimmed) return;
+      await shell.createFolder(trimmed, '').catch(() => {});
+      renderBookmarks();
     });
   }
 
