@@ -271,6 +271,13 @@
   const historyDelToday = $('history-del-today');
   const historyDelWeek = $('history-del-week');
   const historyDelAll = $('history-del-all');
+  const promptPanel = $('prompt-panel');
+  const promptTitle = $('prompt-title');
+  const promptInput = $('prompt-input');
+  const promptBtnOk = $('prompt-btn-ok');
+  const promptBtnCancel = $('prompt-btn-cancel');
+  const promptCancelX = $('prompt-cancel-x');
+  let promptCallback = null;
   const bookmarkEditPanel = $('bookmark-edit-panel');
   const bmEditTitle = $('bm-edit-title');
   const bmEditName = $('bm-edit-name');
@@ -491,6 +498,7 @@
     closedTabsPanel.classList.toggle('hidden', name !== 'closed-tabs');
     historyPanel.classList.toggle('hidden', name !== 'history');
     bookmarkEditPanel.classList.toggle('hidden', name !== 'bookmark-edit');
+    promptPanel.classList.toggle('hidden', name !== 'prompt');
     syncUiHeight();
     if (name === 'bookmark') renderBookmarks();
     if (name === 'tab') renderTabPanel();
@@ -511,7 +519,38 @@
     closedTabsPanel.classList.add('hidden');
     historyPanel.classList.add('hidden');
     bookmarkEditPanel.classList.add('hidden');
+    promptPanel.classList.add('hidden');
+    promptCallback = null;
     syncUiHeight();
+  }
+
+  // ── 通用输入弹窗 ──
+  function customPrompt(title, defaultValue, onConfirm) {
+    if (!promptPanel) return;
+    if (promptTitle) promptTitle.textContent = title || '输入';
+    if (promptInput) promptInput.value = defaultValue || '';
+    promptCallback = onConfirm || null;
+    openPanel('prompt');
+    setTimeout(() => {
+      if (promptInput) { promptInput.focus(); promptInput.select(); }
+    }, 60);
+  }
+
+  function doPromptOk() {
+    const v = promptInput ? promptInput.value : '';
+    const cb = promptCallback;
+    closePanel();
+    if (typeof cb === 'function') { try { cb(v); } catch (e) {} }
+  }
+
+  if (promptBtnOk) promptBtnOk.addEventListener('click', doPromptOk);
+  if (promptBtnCancel) promptBtnCancel.addEventListener('click', () => closePanel());
+  if (promptCancelX) promptCancelX.addEventListener('click', () => closePanel());
+  if (promptInput) {
+    promptInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); doPromptOk(); }
+      else if (e.key === 'Escape') { e.preventDefault(); closePanel(); }
+    });
   }
 
   // ── 书签编辑弹窗 ──
@@ -924,14 +963,14 @@
       bmCollapsed[folder.id] = !isCollapsed;
       renderBookmarks();
     });
-    name.addEventListener('dblclick', async (e) => {
+    name.addEventListener('dblclick', (e) => {
       e.stopPropagation();
-      const next = window.prompt('重命名文件夹', folder.name || '');
-      if (next === null) return;
-      const trimmed = next.trim();
-      if (!trimmed) return;
-      await shell.renameFolder(folder.id, trimmed).catch(() => {});
-      renderBookmarks();
+      customPrompt('重命名文件夹', folder.name || '', async (next) => {
+        const trimmed = (next || '').trim();
+        if (!trimmed) return;
+        await shell.renameFolder(folder.id, trimmed).catch(() => {});
+        renderBookmarks();
+      });
     });
     wrap.appendChild(header);
     if (!isCollapsed) {
@@ -1018,13 +1057,13 @@
 
   const bmNewFolderBtn = document.getElementById('bm-new-folder');
   if (bmNewFolderBtn) {
-    bmNewFolderBtn.addEventListener('click', async () => {
-      const name = window.prompt('新建文件夹名称', '新建文件夹');
-      if (name === null) return;
-      const trimmed = name.trim();
-      if (!trimmed) return;
-      await shell.createFolder(trimmed, '').catch(() => {});
-      renderBookmarks();
+    bmNewFolderBtn.addEventListener('click', () => {
+      customPrompt('新建文件夹', '新建文件夹', async (name) => {
+        const trimmed = (name || '').trim();
+        if (!trimmed) return;
+        await shell.createFolder(trimmed, '').catch(() => {});
+        renderBookmarks();
+      });
     });
   }
 
