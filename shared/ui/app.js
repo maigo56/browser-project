@@ -281,6 +281,11 @@
   const bookmarkEditPanel = $('bookmark-edit-panel');
   const bmEditTitle = $('bm-edit-title');
   const bmEditName = $('bm-edit-name');
+  const bmParentTrigger = $('bm-parent-trigger');
+  const bmParentDropdown = $('bm-parent-dropdown');
+  const bmParentLabel = bmParentTrigger ? bmParentTrigger.querySelector('.bm-parent-label') : null;
+  let bmParentOptions = [];
+  let bmParentValue = '';
   const bmEditParent = $('bm-edit-parent');
   const bmBtnSecondary = $('bm-btn-secondary');
   const bmBtnPrimary = $('bm-btn-primary');
@@ -598,18 +603,9 @@
     const curTitle = active ? (active.title || '') : '';
     if (bmEditName) bmEditName.value = isEdit ? (bmEditState.bookmark.title || '') : (curTitle || curUrl || '');
     shell.getBookmarksTree().then((list) => {
-      const opts = buildFolderOptions(list);
-      if (bmEditParent) {
-        bmEditParent.innerHTML = '';
-        opts.forEach(o => {
-          const el = document.createElement('option');
-          el.value = o.id;
-          el.textContent = o.label;
-          bmEditParent.appendChild(el);
-        });
-        const curParent = isEdit ? (bmEditState.bookmark.parentId || '') : '';
-        bmEditParent.value = curParent;
-      }
+      bmParentOptions = buildFolderOptions(list);
+      const curParent = isEdit ? (bmEditState.bookmark.parentId || '') : '';
+      setBmParentValue(curParent);
     }).catch(() => {});
     if (bmBtnSecondary) bmBtnSecondary.textContent = isEdit ? '移除' : '取消';
     if (bmBtnPrimary) bmBtnPrimary.textContent = isEdit ? '保存' : '完成';
@@ -622,6 +618,93 @@
     }
     renderBmTagChips();
   }
+
+  function setBmParentValue(id) {
+    bmParentValue = id || '';
+    const opt = bmParentOptions.find(o => o.id === bmParentValue) || bmParentOptions[0];
+    if (bmParentLabel) bmParentLabel.textContent = opt ? opt.label : '根目录';
+    renderBmParentDropdown();
+  }
+
+  function positionBmParentDropdown() {
+    if (!bmParentDropdown || !bmParentTrigger) return;
+    if (bmParentDropdown.classList.contains('hidden')) return;
+    const rect = bmParentTrigger.getBoundingClientRect();
+    const winW = window.innerWidth;
+    const winH = window.innerHeight;
+    let left = rect.left;
+    const width = rect.width;
+    if (left + width > winW - 8) left = winW - width - 8;
+    if (left < 8) left = 8;
+    bmParentDropdown.style.left = left + 'px';
+    bmParentDropdown.style.width = width + 'px';
+    bmParentDropdown.style.top = rect.bottom + 2 + 'px';
+    const dropH = bmParentDropdown.offsetHeight || 0;
+    if (rect.bottom + 2 + dropH > winH - 8) {
+      if (rect.top - dropH - 2 > 8) {
+        bmParentDropdown.style.top = (rect.top - dropH - 2) + 'px';
+      } else {
+        const maxH = Math.max(80, winH - rect.top - 16);
+        bmParentDropdown.style.maxHeight = maxH + 'px';
+      }
+    } else {
+      bmParentDropdown.style.maxHeight = '220px';
+    }
+  }
+
+  window.addEventListener('resize', positionBmParentDropdown);
+
+  function renderBmParentDropdown() {
+    if (!bmParentDropdown) return;
+    bmParentDropdown.innerHTML = '';
+    bmParentOptions.forEach(o => {
+      const el = document.createElement('div');
+      el.className = 'bm-parent-option' + (o.id === bmParentValue ? ' selected' : '');
+      el.textContent = o.label;
+      el.addEventListener('mousedown', (ev) => {
+        ev.preventDefault();
+        setBmParentValue(o.id);
+        bmParentDropdown.classList.add('hidden');
+        if (bmParentTrigger) bmParentTrigger.classList.remove('open');
+      });
+      bmParentDropdown.appendChild(el);
+    });
+    bmParentDropdown.style.maxHeight = '220px';
+    if (!bmParentDropdown.classList.contains('hidden')) positionBmParentDropdown();
+  }
+
+  function toggleBmParentDropdown() {
+    if (!bmParentDropdown || !bmParentTrigger) return;
+    const isHidden = bmParentDropdown.classList.contains('hidden');
+    if (isHidden) {
+      renderBmParentDropdown();
+      bmParentDropdown.classList.remove('hidden');
+      bmParentTrigger.classList.add('open');
+      positionBmParentDropdown();
+    } else {
+      bmParentDropdown.classList.add('hidden');
+      bmParentTrigger.classList.remove('open');
+    }
+  }
+
+  if (bmParentTrigger) {
+    bmParentTrigger.addEventListener('click', (e) => {
+      e.stopPropagation();
+      toggleBmParentDropdown();
+    });
+    bmParentTrigger.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleBmParentDropdown(); }
+      else if (e.key === 'Escape') { bmParentDropdown.classList.add('hidden'); bmParentTrigger.classList.remove('open'); }
+    });
+  }
+
+  document.addEventListener('mousedown', (e) => {
+    if (!bmParentDropdown || bmParentDropdown.classList.contains('hidden')) return;
+    if (bmParentDropdown.contains(e.target)) return;
+    if (bmParentTrigger && bmParentTrigger.contains(e.target)) return;
+    bmParentDropdown.classList.add('hidden');
+    if (bmParentTrigger) bmParentTrigger.classList.remove('open');
+  });
 
   function renderBmTagChips() {
     if (!bmTagsWrap) return;
@@ -826,7 +909,7 @@
       const active = lastTabs.find(t => t.active);
       const curUrl = active ? active.url : '';
       const name = (bmEditName && bmEditName.value.trim()) || (active ? (active.title || curUrl) : '');
-      const parentId = bmEditParent ? (bmEditParent.value || '') : '';
+      const parentId = bmParentValue || '';
       const tags = bmEditState.tags.slice();
       try {
         if (bmEditState.mode === 'edit' && bmEditState.bookmark) {
