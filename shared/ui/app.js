@@ -1496,6 +1496,9 @@
     });
   }
 
+  const menuBookmarks = document.getElementById('menu-bookmarks');
+  if (menuBookmarks) menuBookmarks.addEventListener('click', () => openPanel('bookmark'));
+
   const menuHistory = document.getElementById('menu-history');
   if (menuHistory) menuHistory.addEventListener('click', () => openPanel('history-submenu'));
 
