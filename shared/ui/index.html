@@ -101,6 +101,23 @@
   .bm-item .bm-del:hover { background: #f0f0f0; color: #d33; }
   .bm-empty { padding: 32px 16px; text-align: center; color: #999; font-size: 13px; }
 
+  /* 书签树 */
+  .bm-folder { display: flex; align-items: center; padding: 8px 16px; gap: 6px; cursor: pointer; border-bottom: 1px solid #f5f5f5; user-select: none; }
+  .bm-folder:hover { background: #f5f6f7; }
+  .bm-folder .bm-folder-toggle { width: 14px; color: #888; font-size: 11px; text-align: center; flex-shrink: 0; }
+  .bm-folder .bm-folder-icon { font-size: 15px; flex-shrink: 0; }
+  .bm-folder .bm-folder-name { flex: 1; min-width: 0; font-size: 13px; color: #333; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 500; }
+  .bm-folder .bm-folder-count { font-size: 11px; color: #999; flex-shrink: 0; margin-right: 4px; }
+  .bm-folder .bm-folder-del { color: #aaa; padding: 3px 6px; cursor: pointer; border-radius: 4px; font-size: 11px; flex-shrink: 0; }
+  .bm-folder .bm-folder-del:hover { background: #f0f0f0; color: #d33; }
+  .bm-folder-children.collapsed { display: none; }
+
+  /* 书签项拖拽态 */
+  .bm-item.dragging, .bm-folder.dragging { opacity: 0.4; }
+  .bm-folder.drag-over { background: #e8f1fb !important; }
+  .bm-item.drag-before { box-shadow: inset 0 2px 0 #4a90e2; }
+  .bm-item.drag-after { box-shadow: inset 0 -2px 0 #4a90e2; }
+
   /* 标签列表 */
   .tab-item { display: flex; align-items: center; padding: 10px 16px; gap: 8px; cursor: pointer; border-bottom: 1px solid #f5f5f5; }
   .tab-item:hover { background: #f5f6f7; }
@@ -229,8 +246,11 @@
   <div id="panel-layer" class="hidden">
     <div id="bookmark-panel" class="panel hidden">
       <div class="panel-header">
-        <span>收藏</span>
-        <span class="panel-close" data-close="bookmark">✕</span>
+        <span>书签</span>
+        <span style="display:flex;gap:10px;align-items:center;">
+          <span id="bm-new-folder" class="panel-close" title="新建文件夹" style="color:#4a90e2;font-size:13px;font-weight:500;">＋文件夹</span>
+          <span class="panel-close" data-close="bookmark">✕</span>
+        </span>
       </div>
       <div id="bookmark-list" class="panel-body"></div>
     </div>
