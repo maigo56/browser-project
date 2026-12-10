@@ -870,6 +870,83 @@
 
   // ── 收藏 ──
   const bmCollapsed = {};
+  let bmDragState = null;
+
+  function clearBmDropIndicators() {
+    if (!bookmarkList) return;
+    const els = bookmarkList.querySelectorAll('.drag-before, .drag-after, .drag-over');
+    els.forEach(el => el.classList.remove('drag-before', 'drag-after', 'drag-over'));
+  }
+
+  function findNextSiblingBmId(list, item) {
+    const parentId = item.parentId || null;
+    const siblings = list.filter(x => (x.parentId || null) === parentId);
+    const idx = siblings.findIndex(x => x.id === item.id);
+    if (idx < 0 || idx + 1 >= siblings.length) return null;
+    return siblings[idx + 1].id;
+  }
+
+  function isBmDescendant(list, ancestorId, nodeId) {
+    let cur = list.find(x => x.id === nodeId);
+    while (cur && cur.parentId) {
+      if (cur.parentId === ancestorId) return true;
+      const pid = cur.parentId;
+      cur = list.find(x => x.id === pid);
+    }
+    return false;
+  }
+
+  async function doBmMove(id, newParentId, beforeId) {
+    if (!id) return;
+    bmDragState = null;
+    clearBmDropIndicators();
+    await shell.moveBookmark(id, newParentId || '', beforeId || null).catch(() => {});
+    renderBookmarks();
+  }
+
+  function handleBmItemDragOver(e, target) {
+    if (!bmDragState) return;
+    if (bmDragState.id === target.id) return;
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+    const rect = target.element.getBoundingClientRect();
+    const y = e.clientY - rect.top;
+    const h = rect.height;
+    clearBmDropIndicators();
+    if (target.type === 'folder') {
+      if (y < h / 3) target.element.classList.add('drag-before');
+      else if (y > h * 2 / 3) target.element.classList.add('drag-after');
+      else target.element.classList.add('drag-over');
+    } else {
+      if (y < h / 2) target.element.classList.add('drag-before');
+      else target.element.classList.add('drag-after');
+    }
+  }
+
+  function handleBmItemDrop(e, target, list) {
+    if (!bmDragState) return;
+    if (bmDragState.id === target.id) return;
+    if (bmDragState.type === 'folder' && target.type === 'folder' && isBmDescendant(list, bmDragState.id, target.id)) return;
+    e.preventDefault();
+    const rect = target.element.getBoundingClientRect();
+    const y = e.clientY - rect.top;
+    const h = rect.height;
+    if (target.type === 'folder') {
+      if (y < h / 3) {
+        doBmMove(bmDragState.id, target.parentId || '', target.id);
+      } else if (y > h * 2 / 3) {
+        doBmMove(bmDragState.id, target.parentId || '', findNextSiblingBmId(list, target));
+      } else {
+        doBmMove(bmDragState.id, target.id, null);
+      }
+    } else {
+      if (y < h / 2) {
+        doBmMove(bmDragState.id, target.parentId || '', target.id);
+      } else {
+        doBmMove(bmDragState.id, target.parentId || '', findNextSiblingBmId(list, target));
+      }
+    }
+  }
 
   function countFolderItems(list, folderId) {
     let n = 0;
@@ -882,7 +959,7 @@
     return n;
   }
 
-  function makeBmBookmarkItem(bm, depth) {
+  function makeBmBookmarkItem(bm, depth, list) {
     const item = document.createElement('div');
     item.className = 'bm-item';
     item.style.paddingLeft = (16 + depth * 16) + 'px';
@@ -901,6 +978,15 @@
     url.title = bm.url || '';
     main.appendChild(title);
     main.appendChild(url);
+    const edit = document.createElement('span');
+    edit.className = 'bm-del';
+    edit.textContent = '✎';
+    edit.title = '编辑';
+    edit.style.color = '#4a90e2';
+    edit.addEventListener('click', (e) => {
+      e.stopPropagation();
+      openBookmarkEdit('edit', bm);
+    });
     const del = document.createElement('span');
     del.className = 'bm-del';
     del.textContent = '✕';
@@ -912,11 +998,36 @@
       updateBookmarkButtonState();
     });
     item.appendChild(main);
+    item.appendChild(edit);
     item.appendChild(del);
-    item.addEventListener('click', () => {
+    main.addEventListener('click', () => {
       if (bm.url) shell.createTab(bm.url).catch(() => {});
       closePanel();
     });
+
+    item.addEventListener('dragstart', (e) => {
+      bmDragState = { id: bm.id, type: 'bookmark' };
+      item.classList.add('dragging');
+      if (e.dataTransfer) {
+        e.dataTransfer.effectAllowed = 'move';
+        try { e.dataTransfer.setData('text/plain', bm.id); } catch (err) {}
+      }
+    });
+    item.addEventListener('dragend', () => {
+      bmDragState = null;
+      item.classList.remove('dragging');
+      clearBmDropIndicators();
+    });
+    item.addEventListener('dragover', (e) => {
+      handleBmItemDragOver(e, { id: bm.id, type: 'bookmark', parentId: bm.parentId, element: item });
+    });
+    item.addEventListener('dragleave', () => {
+      item.classList.remove('drag-before', 'drag-after');
+    });
+    item.addEventListener('drop', (e) => {
+      handleBmItemDrop(e, { id: bm.id, type: 'bookmark', parentId: bm.parentId, element: item }, list);
+    });
+
     return item;
   }
 
@@ -958,6 +1069,32 @@
     header.appendChild(name);
     header.appendChild(count);
     header.appendChild(delBtn);
+
+    header.addEventListener('dragstart', (e) => {
+      bmDragState = { id: folder.id, type: 'folder' };
+      header.classList.add('dragging');
+      if (e.dataTransfer) {
+        e.dataTransfer.effectAllowed = 'move';
+        try { e.dataTransfer.setData('text/plain', folder.id); } catch (err) {}
+      }
+    });
+    header.addEventListener('dragend', () => {
+      bmDragState = null;
+      header.classList.remove('dragging');
+      clearBmDropIndicators();
+    });
+    header.addEventListener('dragover', (e) => {
+      if (!bmDragState) return;
+      if (bmDragState.id === folder.id) return;
+      if (bmDragState.type === 'folder' && isBmDescendant(list, bmDragState.id, folder.id)) return;
+      handleBmItemDragOver(e, { id: folder.id, type: 'folder', parentId: folder.parentId, element: header });
+    });
+    header.addEventListener('dragleave', () => {
+      header.classList.remove('drag-before', 'drag-after', 'drag-over');
+    });
+    header.addEventListener('drop', (e) => {
+      handleBmItemDrop(e, { id: folder.id, type: 'folder', parentId: folder.parentId, element: header }, list);
+    });
     header.addEventListener('click', (e) => {
       if (e.target === delBtn) return;
       bmCollapsed[folder.id] = !isCollapsed;
@@ -979,7 +1116,7 @@
         if (child.type === 'folder') {
           wrap.appendChild(makeBmFolderItem(child, depth + 1, list));
         } else {
-          wrap.appendChild(makeBmBookmarkItem(child, depth + 1));
+          wrap.appendChild(makeBmBookmarkItem(child, depth + 1, list));
         }
       }
     }
@@ -1007,7 +1144,7 @@
         if (node.type === 'folder') {
           bookmarkList.appendChild(makeBmFolderItem(node, 0, list));
         } else {
-          bookmarkList.appendChild(makeBmBookmarkItem(node, 0));
+          bookmarkList.appendChild(makeBmBookmarkItem(node, 0, list));
         }
       }
     }).catch(() => {
@@ -1052,6 +1189,23 @@
         closePanel();
       });
       bookmarkList.appendChild(item);
+    });
+  }
+
+  if (bookmarkList) {
+    bookmarkList.addEventListener('dragover', (e) => {
+      if (!bmDragState) return;
+      if (e.target === bookmarkList) {
+        e.preventDefault();
+        if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+      }
+    });
+    bookmarkList.addEventListener('drop', (e) => {
+      if (!bmDragState) return;
+      if (e.target === bookmarkList) {
+        e.preventDefault();
+        doBmMove(bmDragState.id, '', null);
+      }
     });
   }
 
