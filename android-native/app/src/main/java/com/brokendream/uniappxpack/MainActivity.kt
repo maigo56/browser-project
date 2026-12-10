@@ -50,6 +50,8 @@ class MainActivity : Activity() {
     private var activeTabId: Int = -1
     private var nextTabId: Int = 1
     private val MAX_CLOSED_TABS = 10
+    private var nextBookmarkId = 1
+    private var nextFolderId = 1
 
     private var tts: TextToSpeech? = null
     private var ttsReady = false
@@ -663,7 +665,233 @@ class MainActivity : Activity() {
 
     private fun readBookmarks(): JSONArray {
         val s = prefs.getString("bookmarks", "[]") ?: "[]"
-        return try { JSONArray(s) } catch (e: Exception) { JSONArray() }
+        return try {
+            val arr = JSONArray(s)
+            if (arr.length() > 0) {
+                val first = arr.optJSONObject(0)
+                if (first != null && !first.has("type")) return JSONArray()
+            }
+            scanBookmarkIds(arr)
+            arr
+        } catch (e: Exception) { JSONArray() }
+    }
+
+    private fun scanBookmarkIds(arr: JSONArray) {
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            val id = obj.optString("id", "")
+            val type = obj.optString("type", "")
+            if (type == "bookmark" && id.startsWith("b_")) {
+                val n = id.substring(2).toIntOrNull() ?: 0
+                if (n >= nextBookmarkId) nextBookmarkId = n + 1
+            }
+            if (type == "folder" && id.startsWith("f_")) {
+                val n = id.substring(2).toIntOrNull() ?: 0
+                if (n >= nextFolderId) nextFolderId = n + 1
+            }
+        }
+    }
+
+    private fun collectDescendantIds(arr: JSONArray, folderId: String): MutableSet<String> {
+        val set = mutableSetOf(folderId)
+        val queue = ArrayDeque<String>()
+        queue.add(folderId)
+        while (queue.isNotEmpty()) {
+            val cur = queue.removeFirst()
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                if (obj.optString("parentId", "") == cur) {
+                    val cid = obj.optString("id", "")
+                    if (cid.isNotEmpty() && !set.contains(cid)) {
+                        set.add(cid)
+                        if (obj.optString("type", "") == "folder") queue.add(cid)
+                    }
+                }
+            }
+        }
+        return set
+    }
+
+    private fun isDescendantFolder(arr: JSONArray, ancestorId: String, nodeId: String): Boolean {
+        var parent = ""
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            if (obj.optString("id", "") == nodeId) { parent = obj.optString("parentId", ""); break }
+        }
+        while (parent.isNotEmpty()) {
+            if (parent == ancestorId) return true
+            var next = ""
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                if (obj.optString("id", "") == parent) { next = obj.optString("parentId", ""); break }
+            }
+            parent = next
+        }
+        return false
+    }
+
+    private fun addBookmarkFs(title: String?, url: String?, parentId: String?, tags: JSONArray?): JSONArray {
+        val arr = readBookmarks()
+        val id = "b_" + (nextBookmarkId++)
+        val entry = JSONObject()
+        entry.put("type", "bookmark")
+        entry.put("id", id)
+        entry.put("title", title ?: url ?: "")
+        entry.put("url", url ?: "")
+        if (parentId.isNullOrBlank()) entry.put("parentId", JSONObject.NULL) else entry.put("parentId", parentId)
+        val tagArr = JSONArray()
+        if (tags != null) {
+            for (i in 0 until tags.length()) {
+                val t = tags.optString(i, "")
+                if (t.isNotBlank()) tagArr.put(t.trim())
+            }
+        }
+        entry.put("tags", tagArr)
+        entry.put("addedAt", System.currentTimeMillis())
+        arr.put(entry)
+        writeBookmarks(arr)
+        return arr
+    }
+
+    private fun updateBookmarkFs(id: String, patchJson: String?): JSONArray {
+        val arr = readBookmarks()
+        val patch = try { if (patchJson.isNullOrBlank()) JSONObject() else JSONObject(patchJson) } catch (e: Exception) { JSONObject() }
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            if (obj.optString("id", "") == id) {
+                if (patch.has("title")) obj.put("title", patch.optString("title", ""))
+                if (patch.has("url")) obj.put("url", patch.optString("url", ""))
+                if (patch.has("parentId")) {
+                    val pid = patch.optString("parentId", "")
+                    if (pid.isBlank()) obj.put("parentId", JSONObject.NULL) else obj.put("parentId", pid)
+                }
+                if (patch.has("tags")) {
+                    val tags = patch.optJSONArray("tags")
+                    val tagArr = JSONArray()
+                    if (tags != null) {
+                        for (j in 0 until tags.length()) {
+                            val t = tags.optString(j, "")
+                            if (t.isNotBlank()) tagArr.put(t.trim())
+                        }
+                    }
+                    obj.put("tags", tagArr)
+                }
+                break
+            }
+        }
+        writeBookmarks(arr)
+        return arr
+    }
+
+    private fun removeBookmarkFs(id: String): JSONArray {
+        val arr = readBookmarks()
+        val newArr = JSONArray()
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            if (obj.optString("id", "") != id) newArr.put(obj)
+        }
+        writeBookmarks(newArr)
+        return newArr
+    }
+
+    private fun moveBookmarkFs(id: String, newParentId: String?, beforeId: String?): JSONArray {
+        val arr = readBookmarks()
+        var target: JSONObject? = null
+        val rest = JSONArray()
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            if (obj.optString("id", "") == id) target = obj else rest.put(obj)
+        }
+        if (target == null) return arr
+        val tType = target.optString("type", "")
+        val tParent = newParentId ?: ""
+        if (tType == "folder" && tParent.isNotEmpty() && isDescendantFolder(arr, id, tParent)) return arr
+        if (tParent.isBlank()) target.put("parentId", JSONObject.NULL) else target.put("parentId", tParent)
+        val result = JSONArray()
+        var inserted = false
+        if (!beforeId.isNullOrBlank()) {
+            for (i in 0 until rest.length()) {
+                val obj = rest.optJSONObject(i) ?: continue
+                if (!inserted && obj.optString("id", "") == beforeId) { result.put(target); inserted = true }
+                result.put(obj)
+            }
+        }
+        if (!inserted) result.put(target)
+        writeBookmarks(result)
+        return result
+    }
+
+    private fun createFolderFs(name: String?, parentId: String?): JSONArray {
+        val arr = readBookmarks()
+        val id = "f_" + (nextFolderId++)
+        val entry = JSONObject()
+        entry.put("type", "folder")
+        entry.put("id", id)
+        entry.put("name", name ?: "新建文件夹")
+        if (parentId.isNullOrBlank()) entry.put("parentId", JSONObject.NULL) else entry.put("parentId", parentId)
+        entry.put("createdAt", System.currentTimeMillis())
+        arr.put(entry)
+        writeBookmarks(arr)
+        return arr
+    }
+
+    private fun renameFolderFs(id: String, name: String?): JSONArray {
+        val arr = readBookmarks()
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            if (obj.optString("id", "") == id && obj.optString("type", "") == "folder") {
+                obj.put("name", name ?: obj.optString("name", "文件夹"))
+                break
+            }
+        }
+        writeBookmarks(arr)
+        return arr
+    }
+
+    private fun deleteFolderFs(id: String): JSONArray {
+        val arr = readBookmarks()
+        var exists = false
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            if (obj.optString("id", "") == id && obj.optString("type", "") == "folder") { exists = true; break }
+        }
+        if (!exists) return arr
+        val toDelete = collectDescendantIds(arr, id)
+        val newArr = JSONArray()
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            if (!toDelete.contains(obj.optString("id", ""))) newArr.put(obj)
+        }
+        writeBookmarks(newArr)
+        return newArr
+    }
+
+    private fun getBookmarkTagsFs(): JSONArray {
+        val arr = readBookmarks()
+        val set = sortedSetOf<String>()
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            if (obj.optString("type", "") == "bookmark") {
+                val tags = obj.optJSONArray("tags") ?: continue
+                for (j in 0 until tags.length()) {
+                    val t = tags.optString(j, "")
+                    if (t.isNotBlank()) set.add(t.trim())
+                }
+            }
+        }
+        val out = JSONArray()
+        for (t in set) out.put(t)
+        return out
+    }
+
+    private fun findBookmarkByUrlFs(url: String?): JSONObject? {
+        if (url.isNullOrBlank()) return null
+        val arr = readBookmarks()
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            if (obj.optString("type", "") == "bookmark" && obj.optString("url", "") == url) return obj
+        }
+        return null
     }
 
     private fun writeBookmarks(arr: JSONArray) {
@@ -852,6 +1080,54 @@ class MainActivity : Activity() {
         fun getBookmarks(): String = readBookmarks().toString()
 
         @JavascriptInterface
+        fun getBookmarksTree(): String = readBookmarks().toString()
+
+        @JavascriptInterface
+        fun addBookmarkWithParent(title: String?, url: String?, parentId: String?, tagsJson: String?): String {
+            val tags = try { if (tagsJson.isNullOrBlank()) null else JSONArray(tagsJson) } catch (e: Exception) { null }
+            return addBookmarkFs(title, url, parentId, tags).toString()
+        }
+
+        @JavascriptInterface
+        fun updateBookmark(id: String?, patchJson: String?): String {
+            if (id.isNullOrBlank()) return readBookmarks().toString()
+            return updateBookmarkFs(id, patchJson).toString()
+        }
+
+        @JavascriptInterface
+        fun removeBookmarkById(id: String?): String {
+            if (id.isNullOrBlank()) return readBookmarks().toString()
+            return removeBookmarkFs(id).toString()
+        }
+
+        @JavascriptInterface
+        fun moveBookmark(id: String?, newParentId: String?, beforeId: String?): String {
+            if (id.isNullOrBlank()) return readBookmarks().toString()
+            return moveBookmarkFs(id, newParentId, beforeId).toString()
+        }
+
+        @JavascriptInterface
+        fun getBookmarkTags(): String = getBookmarkTagsFs().toString()
+
+        @JavascriptInterface
+        fun findBookmarkByUrl(url: String?): String = (findBookmarkByUrlFs(url)?.toString()) ?: ""
+
+        @JavascriptInterface
+        fun createFolder(name: String?, parentId: String?): String = createFolderFs(name, parentId).toString()
+
+        @JavascriptInterface
+        fun renameFolder(id: String?, name: String?): String {
+            if (id.isNullOrBlank()) return readBookmarks().toString()
+            return renameFolderFs(id, name).toString()
+        }
+
+        @JavascriptInterface
+        fun deleteFolder(id: String?): String {
+            if (id.isNullOrBlank()) return readBookmarks().toString()
+            return deleteFolderFs(id).toString()
+        }
+
+        @JavascriptInterface
         fun getSettings(): String = readSettings().toString()
 
         @JavascriptInterface
@@ -877,27 +1153,16 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun addBookmark(title: String?, url: String?): String {
             if (url.isNullOrBlank()) return readBookmarks().toString()
-            val arr = readBookmarks()
-            for (i in 0 until arr.length()) {
-                try { if (arr.getJSONObject(i).optString("url") == url) return arr.toString() } catch (e: Exception) {}
-            }
-            val obj = JSONObject()
-            obj.put("title", title ?: url)
-            obj.put("url", url)
-            obj.put("addedAt", System.currentTimeMillis())
-            arr.put(obj)
-            writeBookmarks(arr)
-            return arr.toString()
+            if (findBookmarkByUrlFs(url) != null) return readBookmarks().toString()
+            return addBookmarkFs(title, url, null, null).toString()
         }
 
         @JavascriptInterface
         fun removeBookmark(index: Int): String {
             val arr = readBookmarks()
             if (index < 0 || index >= arr.length()) return arr.toString()
-            val newArr = JSONArray()
-            for (i in 0 until arr.length()) if (i != index) newArr.put(arr.get(i))
-            writeBookmarks(newArr)
-            return newArr.toString()
+            val obj = arr.optJSONObject(index) ?: return arr.toString()
+            return removeBookmarkFs(obj.optString("id", "")).toString()
         }
 
         @JavascriptInterface
