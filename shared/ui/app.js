@@ -8,6 +8,16 @@
     navigate: noop, getTabList: () => Promise.resolve([]),
     goBack: noop, goForward: noop, reload: noop,
     getBookmarks: () => Promise.resolve([]), addBookmark: () => Promise.resolve([]), removeBookmark: () => Promise.resolve([]),
+    getBookmarksTree: () => Promise.resolve([]),
+    addBookmarkWithParent: () => Promise.resolve([]),
+    updateBookmark: () => Promise.resolve([]),
+    removeBookmarkById: () => Promise.resolve([]),
+    moveBookmark: () => Promise.resolve([]),
+    getBookmarkTags: () => Promise.resolve([]),
+    findBookmarkByUrl: () => Promise.resolve(null),
+    createFolder: () => Promise.resolve([]),
+    renameFolder: () => Promise.resolve([]),
+    deleteFolder: () => Promise.resolve([]),
     setUiHeight: () => Promise.resolve(0), getUiHeight: () => Promise.resolve(0),
     onTabsUpdated: noopUnsub, onNavState: noopUnsub, onProgress: noopUnsub,
     onDownloadDone: noopUnsub, onDownloadBlocked: noopUnsub,
@@ -129,9 +139,34 @@
       isFloatActive: () => { try { return !!bridge.isFloatActive(); } catch (e) { return false; } },
       onFloatState: sub('floatState'),
       onFloatError: sub('floatError'),
-      getBookmarks: () => { try { return Promise.resolve(JSON.parse(bridge.getBookmarks()) || []); } catch (e) { return Promise.resolve([]); } },
-      addBookmark: (bm) => { try { return Promise.resolve(JSON.parse(bridge.addBookmark(bm.title || '', bm.url || '')) || []); } catch (e) { return Promise.resolve([]); } },
-      removeBookmark: (idx) => { try { return Promise.resolve(JSON.parse(bridge.removeBookmark(idx)) || []); } catch (e) { return Promise.resolve([]); } },
+      getBookmarks: () => { try { return Promise.resolve(parseTabs(bridge.getBookmarks())); } catch (e) { return Promise.resolve([]); } },
+      addBookmark: (bm) => { try { return Promise.resolve(parseTabs(bridge.addBookmark(bm.title || '', bm.url || ''))); } catch (e) { return Promise.resolve([]); } },
+      removeBookmark: (idx) => { try { return Promise.resolve(parseTabs(bridge.removeBookmark(idx))); } catch (e) { return Promise.resolve([]); } },
+      getBookmarksTree: () => { try { return Promise.resolve(parseTabs(bridge.getBookmarksTree())); } catch (e) { return Promise.resolve([]); } },
+      addBookmarkWithParent: (bm) => {
+        try {
+          const tagsJson = Array.isArray(bm && bm.tags) ? JSON.stringify(bm.tags) : '[]';
+          return Promise.resolve(parseTabs(bridge.addBookmarkWithParent((bm && bm.title) || '', (bm && bm.url) || '', (bm && bm.parentId) || '', tagsJson)));
+        } catch (e) { return Promise.resolve([]); }
+      },
+      updateBookmark: (id, patch) => {
+        try { return Promise.resolve(parseTabs(bridge.updateBookmark(id, JSON.stringify(patch || {})))); } catch (e) { return Promise.resolve([]); }
+      },
+      removeBookmarkById: (id) => { try { return Promise.resolve(parseTabs(bridge.removeBookmarkById(id))); } catch (e) { return Promise.resolve([]); } },
+      moveBookmark: (id, newParentId, beforeId) => {
+        try { return Promise.resolve(parseTabs(bridge.moveBookmark(id, newParentId || '', beforeId || ''))); } catch (e) { return Promise.resolve([]); }
+      },
+      getBookmarkTags: () => { try { return Promise.resolve(parseTabs(bridge.getBookmarkTags())); } catch (e) { return Promise.resolve([]); } },
+      findBookmarkByUrl: (url) => {
+        try {
+          const s = bridge.findBookmarkByUrl(url || '');
+          if (!s || s === '' || s === 'null') return Promise.resolve(null);
+          return Promise.resolve(JSON.parse(s));
+        } catch (e) { return Promise.resolve(null); }
+      },
+      createFolder: (name, parentId) => { try { return Promise.resolve(parseTabs(bridge.createFolder(name || '', parentId || ''))); } catch (e) { return Promise.resolve([]); } },
+      renameFolder: (id, name) => { try { return Promise.resolve(parseTabs(bridge.renameFolder(id, name || ''))); } catch (e) { return Promise.resolve([]); } },
+      deleteFolder: (id) => { try { return Promise.resolve(parseTabs(bridge.deleteFolder(id))); } catch (e) { return Promise.resolve([]); } },
       setUiHeight: () => Promise.resolve(0),
       getUiHeight: () => Promise.resolve(0),
       onTabsUpdated: sub('tabsUpdated'),
