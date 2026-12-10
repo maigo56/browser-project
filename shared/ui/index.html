@@ -161,6 +161,16 @@
   .bm-tag-chip .bm-tag-x { cursor: pointer; padding: 0 3px; color: #5a7fa0; border-radius: 50%; }
   .bm-tag-chip .bm-tag-x:hover { background: #c9def2; color: #2b5d8a; }
   #bm-tag-input { flex: 1; min-width: 80px; height: 24px; border: none; outline: none; padding: 0 4px; font-size: 13px; background: transparent; }
+  #bm-parent-trigger { width: 100%; height: 32px; padding: 0 30px 0 10px; border: 1px solid #d5d8dc; border-radius: 6px; font-size: 13px; background: #fff; outline: none; box-sizing: border-box; cursor: pointer; position: relative; display: flex; align-items: center; color: #333; }
+  #bm-parent-trigger:focus, #bm-parent-trigger.open { border-color: #4a90e2; }
+  #bm-parent-trigger .bm-parent-arrow { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); color: #999; font-size: 10px; pointer-events: none; }
+  #bm-parent-trigger .bm-parent-label { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  #bm-parent-dropdown { position: fixed; background: #fff; border: 1px solid #d5d8dc; border-radius: 6px; box-shadow: 0 4px 12px rgba(0,0,0,0.18); max-height: 220px; overflow-y: auto; z-index: 99999; }
+  #bm-parent-dropdown.hidden { display: none; }
+  .bm-parent-option { padding: 8px 12px; font-size: 13px; color: #333; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .bm-parent-option:hover { background: #f0f5f9; }
+  .bm-parent-option.selected { background: #e8f1fb; color: #2b5d8a; }
+
   #bm-tag-dropdown { position: fixed; background: #fff; border: 1px solid #d5d8dc; border-radius: 6px; box-shadow: 0 4px 12px rgba(0,0,0,0.18); max-height: 220px; overflow-y: auto; z-index: 99999; }
   #bm-tag-dropdown.hidden { display: none; }
   .bm-tag-option { padding: 6px 10px; font-size: 13px; color: #333; cursor: pointer; }
@@ -339,7 +349,11 @@
         </div>
         <div class="bm-field">
           <label class="bm-field-label">位置</label>
-          <select id="bm-edit-parent" class="bm-input"></select>
+          <div id="bm-parent-trigger" tabindex="0">
+            <span class="bm-parent-label">根目录</span>
+            <span class="bm-parent-arrow">▼</span>
+          </div>
+          <div id="bm-parent-dropdown" class="hidden"></div>
         </div>
         <div class="bm-field">
           <label class="bm-field-label">标签</label>
