@@ -315,6 +315,7 @@
 
   let lastTabs = [];
   let panelOpen = null;
+  let panelReturnTo = null;
   let ttsState = 'idle';
   let ttsIndex = 0;
   let ttsTotal = 0;
@@ -500,12 +501,13 @@
   });
 
   // ── 面板控制 ──
-  async function openPanel(name) {
-    if (panelOpen === name) {
+  async function openPanel(name, returnTo) {
+    if (panelOpen === name && !returnTo) {
       await closePanel();
       return;
     }
     panelOpen = name;
+    panelReturnTo = returnTo || null;
     panelLayer.classList.remove('hidden');
     bookmarkPanel.classList.toggle('hidden', name !== 'bookmark');
     settingsPanel.classList.toggle('hidden', name !== 'settings');
@@ -531,6 +533,20 @@
 
   async function closePanel() {
     if (panelOpen === null) return;
+    if (panelReturnTo) {
+      const prev = panelReturnTo;
+      panelReturnTo = null;
+      panelOpen = prev;
+      if (bookmarkEditPanel) bookmarkEditPanel.classList.add('hidden');
+      if (folderEditPanel) folderEditPanel.classList.add('hidden');
+      if (promptPanel) promptPanel.classList.add('hidden');
+      if (folderParentDropdown) folderParentDropdown.classList.add('hidden');
+      if (folderParentTrigger) folderParentTrigger.classList.remove('open');
+      promptCallback = null;
+      if (prev === 'bookmark') renderBookmarks();
+      syncUiHeight();
+      return;
+    }
     panelOpen = null;
     panelLayer.classList.add('hidden');
     bookmarkPanel.classList.add('hidden');
@@ -644,7 +660,7 @@
   function openFolderEdit(folder) {
     folderEditState.mode = 'edit';
     folderEditState.folder = folder || null;
-    openPanel('folder-edit');
+    openPanel('folder-edit', 'bookmark');
   }
 
   function renderFolderEdit() {
@@ -719,7 +735,7 @@
     if (promptTitle) promptTitle.textContent = title || '输入';
     if (promptInput) promptInput.value = defaultValue || '';
     promptCallback = onConfirm || null;
-    openPanel('prompt');
+    openPanel('prompt', 'bookmark');
     setTimeout(() => {
       if (promptInput) { promptInput.focus(); promptInput.select(); }
     }, 60);
@@ -776,7 +792,7 @@
     bmEditState.mode = mode;
     bmEditState.bookmark = bookmark || null;
     bmEditState.tags = bookmark && Array.isArray(bookmark.tags) ? bookmark.tags.slice() : [];
-    openPanel('bookmark-edit');
+    openPanel('bookmark-edit', 'bookmark');
   }
 
   function renderBookmarkEdit() {
@@ -1348,6 +1364,7 @@
     del.title = '删除';
     del.addEventListener('click', async (e) => {
       e.stopPropagation();
+      if (!window.confirm('删除书签「' + (bm.title || bm.url || '') + '」？')) return;
       await shell.removeBookmarkById(bm.id).catch(() => {});
       renderBookmarks();
       updateBookmarkButtonState();
