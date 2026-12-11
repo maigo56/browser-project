@@ -1194,6 +1194,20 @@
     updateBmManageBar();
   }
 
+  function getBmSelectedRoots(list) {
+    const selected = Array.from(bmSelected);
+    const rootIds = [];
+    for (const id of selected) {
+      const item = list.find(x => x.id === id);
+      if (!item) continue;
+      const parentId = item.parentId || '';
+      if (!parentId || !bmSelected.has(parentId)) {
+        rootIds.push(id);
+      }
+    }
+    return rootIds;
+  }
+
   function bmFolderCheckState(folderId, list) {
     if (!bmSelected.has(folderId)) return 'unchecked';
     const desc = getBmDescendantIds(list, folderId);
@@ -1602,6 +1616,102 @@
   const bmBatchCancel = document.getElementById('bm-batch-cancel');
   if (bmBatchCancel) {
     bmBatchCancel.addEventListener('click', () => toggleBmManageMode(false));
+  }
+
+  const bmBatchMoveDropdown = document.getElementById('bm-batch-move-dropdown');
+  const bmBatchMoveBtn = document.getElementById('bm-batch-move');
+  const bmBatchDeleteBtn = document.getElementById('bm-batch-delete');
+
+  function positionBmBatchMoveDropdown() {
+    if (!bmBatchMoveDropdown || !bmBatchMoveBtn) return;
+    if (bmBatchMoveDropdown.classList.contains('hidden')) return;
+    const rect = bmBatchMoveBtn.getBoundingClientRect();
+    const winW = window.innerWidth;
+    const winH = window.innerHeight;
+    const width = Math.max(rect.width, 180);
+    let left = rect.left + rect.width - width;
+    if (left < 8) left = 8;
+    if (left + width > winW - 8) left = winW - width - 8;
+    bmBatchMoveDropdown.style.left = left + 'px';
+    bmBatchMoveDropdown.style.width = width + 'px';
+    bmBatchMoveDropdown.style.top = (rect.top - bmBatchMoveDropdown.offsetHeight - 4) + 'px';
+    if (rect.top - bmBatchMoveDropdown.offsetHeight - 4 < 8) {
+      bmBatchMoveDropdown.style.top = (rect.bottom + 4) + 'px';
+    }
+  }
+
+  function renderBmBatchMoveDropdown() {
+    if (!bmBatchMoveDropdown) return;
+    return shell.getBookmarksTree().then((list) => {
+      const opts = buildFolderOptions(list);
+      bmBatchMoveDropdown.innerHTML = '';
+      opts.forEach(o => {
+        const el = document.createElement('div');
+        el.className = 'bm-parent-option';
+        el.textContent = o.label;
+        el.addEventListener('mousedown', async (ev) => {
+          ev.preventDefault();
+          bmBatchMoveDropdown.classList.add('hidden');
+          await doBmBatchMove(o.id);
+        });
+        bmBatchMoveDropdown.appendChild(el);
+      });
+      bmBatchMoveDropdown.style.maxHeight = '220px';
+    }).catch(() => {});
+  }
+
+  async function doBmBatchMove(newParentId) {
+    const list = await shell.getBookmarksTree().catch(() => []);
+    const roots = getBmSelectedRoots(list);
+    if (roots.length === 0) return;
+    for (const id of roots) {
+      await shell.moveBookmark(id, newParentId || '', null).catch(() => {});
+    }
+    bmSelected.clear();
+    toggleBmManageMode(false);
+  }
+
+  if (bmBatchMoveBtn) {
+    bmBatchMoveBtn.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      if (bmSelected.size === 0) return;
+      const isHidden = bmBatchMoveDropdown.classList.contains('hidden');
+      if (isHidden) {
+        await renderBmBatchMoveDropdown();
+        bmBatchMoveDropdown.classList.remove('hidden');
+        positionBmBatchMoveDropdown();
+      } else {
+        bmBatchMoveDropdown.classList.add('hidden');
+      }
+    });
+  }
+
+  document.addEventListener('mousedown', (e) => {
+    if (!bmBatchMoveDropdown || bmBatchMoveDropdown.classList.contains('hidden')) return;
+    if (bmBatchMoveDropdown.contains(e.target)) return;
+    if (bmBatchMoveBtn && bmBatchMoveBtn.contains(e.target)) return;
+    bmBatchMoveDropdown.classList.add('hidden');
+  });
+
+  window.addEventListener('resize', positionBmBatchMoveDropdown);
+
+  if (bmBatchDeleteBtn) {
+    bmBatchDeleteBtn.addEventListener('click', async () => {
+      if (bmSelected.size === 0) return;
+      const list = await shell.getBookmarksTree().catch(() => []);
+      const roots = getBmSelectedRoots(list);
+      if (roots.length === 0) return;
+      if (!window.confirm('删除选中的 ' + roots.length + ' 项及其全部内容？')) return;
+      for (const id of roots) {
+        const item = list.find(x => x.id === id);
+        if (!item) continue;
+        if (item.type === 'folder') await shell.deleteFolder(id).catch(() => {});
+        else await shell.removeBookmarkById(id).catch(() => {});
+      }
+      bmSelected.clear();
+      toggleBmManageMode(false);
+      updateBookmarkButtonState();
+    });
   }
 
   const bmNewFolderBtn = document.getElementById('bm-new-folder');
