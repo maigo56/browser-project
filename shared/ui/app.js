@@ -1758,13 +1758,32 @@
   const menuPopup = document.getElementById('menu-popup');
   const historyPopup = document.getElementById('history-popup');
 
-  function closeMenuPopups() {
-    if (menuPopup) menuPopup.classList.add('hidden');
-    if (historyPopup) historyPopup.classList.add('hidden');
+  function getMenuAnchor() {
+    const isAndroid = document.body.classList.contains('android');
+    if (isAndroid) {
+      return document.getElementById('dock-menu') || btnMenu;
+    }
+    return btnMenu;
   }
 
-  function positionPopup(popup, anchorRect) {
-    if (!popup) return;
+  function restoreUiAfterMenu() {
+    const h = panelOpen !== null ? 2000 : BASE_UI_HEIGHT;
+    shell.setUiHeight(h).catch(() => {});
+    if (window.AndroidBridge && typeof window.AndroidBridge.setOverlayActive === 'function') {
+      try { window.AndroidBridge.setOverlayActive(panelOpen !== null); } catch (e) {}
+    }
+  }
+
+  function closeMenuPopups() {
+    const wasOpen = (menuPopup && !menuPopup.classList.contains('hidden')) || (historyPopup && !historyPopup.classList.contains('hidden'));
+    if (menuPopup) menuPopup.classList.add('hidden');
+    if (historyPopup) historyPopup.classList.add('hidden');
+    if (wasOpen) restoreUiAfterMenu();
+  }
+
+  function positionPopup(popup, anchorEl) {
+    if (!popup || !anchorEl) return;
+    const anchorRect = anchorEl.getBoundingClientRect();
     popup.classList.remove('hidden');
     const pr = popup.getBoundingClientRect();
     const winW = window.innerWidth;
@@ -1777,13 +1796,18 @@
     let top;
     if (isAndroid) {
       top = anchorRect.top - pr.height - 4;
-      if (top < 8) top = anchorRect.bottom + 4;
+      if (top < 8) top = Math.max(8, anchorRect.bottom + 4);
     } else {
       top = anchorRect.bottom + 4;
-      if (top + pr.height > winH - 8) top = anchorRect.top - pr.height - 4;
+      if (top + pr.height > winH - 8) top = Math.max(8, anchorRect.top - pr.height - 4);
     }
     popup.style.top = top + 'px';
   }
+
+  window.addEventListener('resize', () => {
+    if (menuPopup && !menuPopup.classList.contains('hidden')) positionPopup(menuPopup, getMenuAnchor());
+    if (historyPopup && !historyPopup.classList.contains('hidden')) positionPopup(historyPopup, getMenuAnchor());
+  });
 
   function buildMenuPopup() {
     if (!menuPopup) return;
@@ -1809,7 +1833,7 @@
         if (it.action === 'history-submenu') {
           menuPopup.classList.add('hidden');
           buildHistoryPopup();
-          if (historyPopup) positionPopup(historyPopup, btnMenu.getBoundingClientRect());
+          if (historyPopup) positionPopup(historyPopup, getMenuAnchor());
         } else {
           closeMenuPopups();
           if (it.action === 'bookmarks') openPanel('bookmark');
@@ -1833,7 +1857,7 @@
       e.stopPropagation();
       historyPopup.classList.add('hidden');
       buildMenuPopup();
-      if (menuPopup) positionPopup(menuPopup, btnMenu.getBoundingClientRect());
+      if (menuPopup) positionPopup(menuPopup, getMenuAnchor());
     });
     const title = document.createElement('span');
     title.className = 'popup-menu-title';
@@ -1864,7 +1888,11 @@
     if (!menuPopup) return;
     closeMenuPopups();
     buildMenuPopup();
-    positionPopup(menuPopup, btnMenu.getBoundingClientRect());
+    shell.setUiHeight(2000).catch(() => {});
+    if (window.AndroidBridge && typeof window.AndroidBridge.setOverlayActive === 'function') {
+      try { window.AndroidBridge.setOverlayActive(true); } catch (e) {}
+    }
+    setTimeout(() => { positionPopup(menuPopup, getMenuAnchor()); }, 10);
   }
 
   if (btnMenu) {
@@ -1879,11 +1907,12 @@
   }
 
   document.addEventListener('mousedown', (e) => {
-    if (menuPopup && !menuPopup.classList.contains('hidden') && !menuPopup.contains(e.target) && btnMenu && !btnMenu.contains(e.target)) {
-      menuPopup.classList.add('hidden');
-    }
-    if (historyPopup && !historyPopup.classList.contains('hidden') && !historyPopup.contains(e.target) && btnMenu && !btnMenu.contains(e.target)) {
-      historyPopup.classList.add('hidden');
+    const anchor = getMenuAnchor();
+    const inMenu = (menuPopup && menuPopup.contains(e.target)) || (historyPopup && historyPopup.contains(e.target));
+    const inAnchor = anchor && anchor.contains(e.target);
+    if (inMenu || inAnchor) return;
+    if ((menuPopup && !menuPopup.classList.contains('hidden')) || (historyPopup && !historyPopup.classList.contains('hidden'))) {
+      closeMenuPopups();
     }
   });
   if (btnTabs) btnTabs.addEventListener('click', () => openPanel('tab'));
