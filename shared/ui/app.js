@@ -508,6 +508,9 @@
       await closePanel();
       return;
     }
+    if (panelOpen !== null) {
+      panelReturnToStack.push({ name: panelOpen, returnTo: panelReturnTo });
+    }
     panelOpen = name;
     panelReturnTo = returnTo || null;
     panelLayer.classList.remove('hidden');
@@ -536,9 +539,15 @@
   async function closePanel() {
     if (panelOpen === null) return;
     if (panelReturnTo) {
-      const prev = panelReturnTo;
-      panelReturnTo = null;
-      panelOpen = prev;
+      if (panelReturnToStack.length > 0) {
+        const top = panelReturnToStack.pop();
+        panelOpen = top.name;
+        panelReturnTo = top.returnTo;
+      } else {
+        panelOpen = panelReturnTo;
+        panelReturnTo = null;
+      }
+      const prev = panelOpen;
       if (bookmarkEditPanel) bookmarkEditPanel.classList.add('hidden');
       if (folderEditPanel) folderEditPanel.classList.add('hidden');
       if (promptPanel) promptPanel.classList.add('hidden');
@@ -553,10 +562,20 @@
       if (bookmarkEditPanel) bookmarkEditPanel.classList.toggle('hidden', prev !== 'bookmark-edit');
       if (folderEditPanel) folderEditPanel.classList.toggle('hidden', prev !== 'folder-edit');
       if (prev === 'bookmark') renderBookmarks();
+      if (prev === 'folder-edit') {
+        if (folderEditSnapshot) {
+          folderEditState = folderEditSnapshot;
+          folderEditSnapshot = null;
+        }
+        renderFolderEdit();
+      }
+      if (prev === 'bookmark-edit') renderBookmarkEdit();
       syncUiHeight();
       return;
     }
     panelOpen = null;
+    panelReturnToStack = [];
+    folderEditSnapshot = null;
     panelLayer.classList.add('hidden');
     bookmarkPanel.classList.add('hidden');
     settingsPanel.classList.add('hidden');
