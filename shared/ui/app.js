@@ -518,7 +518,10 @@
     folderEditPanel.classList.toggle('hidden', name !== 'folder-edit');
     promptPanel.classList.toggle('hidden', name !== 'prompt');
     syncUiHeight();
-    if (name === 'bookmark') renderBookmarks();
+    if (name === 'bookmark') {
+      if (bmManageMode) toggleBmManageMode(false);
+      renderBookmarks();
+    }
     if (name === 'tab') renderTabPanel();
     if (name === 'closed-tabs') renderClosedTabs();
     if (name === 'history') renderHistory();
@@ -1135,6 +1138,80 @@
   // ── 收藏 ──
   const bmCollapsed = {};
   let bmDragState = null;
+  let bmManageMode = false;
+  const bmSelected = new Set();
+
+  function toggleBmManageMode(force) {
+    bmManageMode = (typeof force === 'boolean') ? force : !bmManageMode;
+    bmSelected.clear();
+    const panel = document.getElementById('bookmark-panel');
+    if (panel) panel.classList.toggle('manage-mode', bmManageMode);
+    const btn = document.getElementById('bm-manage-toggle');
+    if (btn) btn.textContent = bmManageMode ? '完成' : '管理';
+    renderBookmarks();
+    updateBmManageBar();
+  }
+
+  function updateBmManageBar() {
+    const info = document.getElementById('bm-manage-info');
+    const moveBtn = document.getElementById('bm-batch-move');
+    const delBtn = document.getElementById('bm-batch-delete');
+    if (info) info.textContent = '已选 ' + bmSelected.size + ' 项';
+    const has = bmSelected.size > 0;
+    if (moveBtn) moveBtn.disabled = !has;
+    if (delBtn) delBtn.disabled = !has;
+  }
+
+  function getBmDescendantIds(list, folderId) {
+    const ids = [];
+    const queue = [folderId];
+    while (queue.length > 0) {
+      const cur = queue.shift();
+      for (const x of list) {
+        if (x.parentId === cur) {
+          ids.push(x.id);
+          if (x.type === 'folder') queue.push(x.id);
+        }
+      }
+    }
+    return ids;
+  }
+
+  function toggleBmFolderSelection(folderId, list) {
+    const desc = getBmDescendantIds(list, folderId);
+    const all = [folderId].concat(desc);
+    const allSelected = all.every(id => bmSelected.has(id));
+    if (allSelected) all.forEach(id => bmSelected.delete(id));
+    else all.forEach(id => bmSelected.add(id));
+    renderBookmarks();
+    updateBmManageBar();
+  }
+
+  function toggleBmBookmarkSelection(id) {
+    if (bmSelected.has(id)) bmSelected.delete(id);
+    else bmSelected.add(id);
+    renderBookmarks();
+    updateBmManageBar();
+  }
+
+  function bmFolderCheckState(folderId, list) {
+    if (!bmSelected.has(folderId)) return 'unchecked';
+    const desc = getBmDescendantIds(list, folderId);
+    return desc.every(id => bmSelected.has(id)) ? 'checked' : 'partial';
+  }
+
+  function makeBmCheckbox(state, onClick) {
+    const slot = document.createElement('span');
+    slot.className = 'bm-checkbox-slot';
+    const cb = document.createElement('span');
+    cb.className = 'bm-checkbox' + (state === 'checked' ? ' checked' : (state === 'partial' ? ' partial' : ''));
+    slot.appendChild(cb);
+    slot.addEventListener('click', (e) => {
+      e.stopPropagation();
+      onClick();
+    });
+    return slot;
+  }
 
   function clearBmDropIndicators() {
     if (!bookmarkList) return;
@@ -1261,10 +1338,20 @@
       renderBookmarks();
       updateBookmarkButtonState();
     });
+    if (bmManageMode) {
+      const cb = makeBmCheckbox(bmSelected.has(bm.id) ? 'checked' : 'unchecked', () => toggleBmBookmarkSelection(bm.id));
+      item.insertBefore(cb, item.firstChild);
+      edit.style.display = 'none';
+      del.style.display = 'none';
+    }
     item.appendChild(main);
     item.appendChild(edit);
     item.appendChild(del);
     main.addEventListener('click', () => {
+      if (bmManageMode) {
+        toggleBmBookmarkSelection(bm.id);
+        return;
+      }
       if (bm.url) shell.createTab(bm.url).catch(() => {});
       closePanel();
     });
@@ -1353,6 +1440,13 @@
       renderBookmarks();
       updateBookmarkButtonState();
     });
+    if (bmManageMode) {
+      const cb = makeBmCheckbox(bmFolderCheckState(folder.id, list), () => toggleBmFolderSelection(folder.id, list));
+      header.insertBefore(cb, header.firstChild);
+      addSubBtn.style.display = 'none';
+      editBtn.style.display = 'none';
+      delBtn.style.display = 'none';
+    }
     header.appendChild(toggle);
     header.appendChild(icon);
     header.appendChild(name);
@@ -1388,6 +1482,10 @@
     });
     header.addEventListener('click', (e) => {
       if (e.target === delBtn) return;
+      if (bmManageMode) {
+        toggleBmFolderSelection(folder.id, list);
+        return;
+      }
       bmCollapsed[folder.id] = !isCollapsed;
       renderBookmarks();
     });
@@ -1433,6 +1531,7 @@
           bookmarkList.appendChild(makeBmBookmarkItem(node, 0, list));
         }
       }
+      updateBmManageBar();
     }).catch(() => {
       bookmarkList.innerHTML = '<div class="bm-empty">读取失败</div>';
     });
@@ -1493,6 +1592,16 @@
         doBmMove(bmDragState.id, '', null);
       }
     });
+  }
+
+  const bmManageToggle = document.getElementById('bm-manage-toggle');
+  if (bmManageToggle) {
+    bmManageToggle.addEventListener('click', () => toggleBmManageMode());
+  }
+
+  const bmBatchCancel = document.getElementById('bm-batch-cancel');
+  if (bmBatchCancel) {
+    bmBatchCancel.addEventListener('click', () => toggleBmManageMode(false));
   }
 
   const bmNewFolderBtn = document.getElementById('bm-new-folder');
