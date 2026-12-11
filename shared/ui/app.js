@@ -278,6 +278,18 @@
   const promptBtnCancel = $('prompt-btn-cancel');
   const promptCancelX = $('prompt-cancel-x');
   let promptCallback = null;
+  const folderEditPanel = $('folder-edit-panel');
+  const folderEditTitle = $('folder-edit-title');
+  const folderEditName = $('folder-edit-name');
+  const folderParentTrigger = $('folder-parent-trigger');
+  const folderParentDropdown = $('folder-parent-dropdown');
+  const folderParentLabel = folderParentTrigger ? folderParentTrigger.querySelector('.bm-parent-label') : null;
+  const folderBtnDelete = $('folder-btn-delete');
+  const folderBtnCancel = $('folder-btn-cancel');
+  const folderBtnSave = $('folder-btn-save');
+  let folderEditState = { mode: 'edit', folder: null };
+  let folderParentOptions = [];
+  let folderParentValue = '';
   const bookmarkEditPanel = $('bookmark-edit-panel');
   const bmEditTitle = $('bm-edit-title');
   const bmEditName = $('bm-edit-name');
@@ -503,6 +515,7 @@
     closedTabsPanel.classList.toggle('hidden', name !== 'closed-tabs');
     historyPanel.classList.toggle('hidden', name !== 'history');
     bookmarkEditPanel.classList.toggle('hidden', name !== 'bookmark-edit');
+    folderEditPanel.classList.toggle('hidden', name !== 'folder-edit');
     promptPanel.classList.toggle('hidden', name !== 'prompt');
     syncUiHeight();
     if (name === 'bookmark') renderBookmarks();
@@ -510,6 +523,7 @@
     if (name === 'closed-tabs') renderClosedTabs();
     if (name === 'history') renderHistory();
     if (name === 'bookmark-edit') renderBookmarkEdit();
+    if (name === 'folder-edit') renderFolderEdit();
   }
 
   async function closePanel() {
@@ -524,9 +538,176 @@
     closedTabsPanel.classList.add('hidden');
     historyPanel.classList.add('hidden');
     bookmarkEditPanel.classList.add('hidden');
+    folderEditPanel.classList.add('hidden');
+    if (folderParentDropdown) folderParentDropdown.classList.add('hidden');
+    if (folderParentTrigger) folderParentTrigger.classList.remove('open');
     promptPanel.classList.add('hidden');
     promptCallback = null;
     syncUiHeight();
+  }
+
+  // ── 文件夹编辑弹窗 ──
+  function buildFolderOptionsExcluding(list, excludeId) {
+    const excluded = new Set();
+    if (excludeId) {
+      excluded.add(excludeId);
+      const queue = [excludeId];
+      while (queue.length > 0) {
+        const cur = queue.shift();
+        for (const x of list) {
+          if (x.parentId === cur) {
+            excluded.add(x.id);
+            if (x.type === 'folder') queue.push(x.id);
+          }
+        }
+      }
+    }
+    const opts = [{ id: '', label: '根目录' }];
+    (list || []).filter(x => x.type === 'folder' && !excluded.has(x.id)).forEach(f => {
+      const path = buildFolderPath(list, f.id);
+      const depth = Math.max(0, path.length - 1);
+      const indent = '　'.repeat(depth);
+      opts.push({ id: f.id, label: indent + (f.name || '文件夹') });
+    });
+    return opts;
+  }
+
+  function setFolderParentValue(id) {
+    folderParentValue = id || '';
+    const opt = folderParentOptions.find(o => o.id === folderParentValue) || folderParentOptions[0];
+    if (folderParentLabel) folderParentLabel.textContent = opt ? opt.label : '根目录';
+    renderFolderParentDropdown();
+  }
+
+  function positionFolderParentDropdown() {
+    if (!folderParentDropdown || !folderParentTrigger) return;
+    if (folderParentDropdown.classList.contains('hidden')) return;
+    const rect = folderParentTrigger.getBoundingClientRect();
+    const winW = window.innerWidth;
+    const winH = window.innerHeight;
+    let left = rect.left;
+    const width = rect.width;
+    if (left + width > winW - 8) left = winW - width - 8;
+    if (left < 8) left = 8;
+    folderParentDropdown.style.left = left + 'px';
+    folderParentDropdown.style.width = width + 'px';
+    folderParentDropdown.style.top = rect.bottom + 2 + 'px';
+    const dropH = folderParentDropdown.offsetHeight || 0;
+    if (rect.bottom + 2 + dropH > winH - 8) {
+      if (rect.top - dropH - 2 > 8) {
+        folderParentDropdown.style.top = (rect.top - dropH - 2) + 'px';
+      } else {
+        const maxH = Math.max(80, winH - rect.top - 16);
+        folderParentDropdown.style.maxHeight = maxH + 'px';
+      }
+    } else {
+      folderParentDropdown.style.maxHeight = '220px';
+    }
+  }
+
+  function renderFolderParentDropdown() {
+    if (!folderParentDropdown) return;
+    folderParentDropdown.innerHTML = '';
+    folderParentOptions.forEach(o => {
+      const el = document.createElement('div');
+      el.className = 'bm-parent-option' + (o.id === folderParentValue ? ' selected' : '');
+      el.textContent = o.label;
+      el.addEventListener('mousedown', (ev) => {
+        ev.preventDefault();
+        setFolderParentValue(o.id);
+        folderParentDropdown.classList.add('hidden');
+        if (folderParentTrigger) folderParentTrigger.classList.remove('open');
+      });
+      folderParentDropdown.appendChild(el);
+    });
+    folderParentDropdown.style.maxHeight = '220px';
+    if (!folderParentDropdown.classList.contains('hidden')) positionFolderParentDropdown();
+  }
+
+  function toggleFolderParentDropdown() {
+    if (!folderParentDropdown || !folderParentTrigger) return;
+    const isHidden = folderParentDropdown.classList.contains('hidden');
+    if (isHidden) {
+      renderFolderParentDropdown();
+      folderParentDropdown.classList.remove('hidden');
+      folderParentTrigger.classList.add('open');
+      positionFolderParentDropdown();
+    } else {
+      folderParentDropdown.classList.add('hidden');
+      folderParentTrigger.classList.remove('open');
+    }
+  }
+
+  function openFolderEdit(folder) {
+    folderEditState.mode = 'edit';
+    folderEditState.folder = folder || null;
+    openPanel('folder-edit');
+  }
+
+  function renderFolderEdit() {
+    if (!folderEditState.folder) return;
+    const f = folderEditState.folder;
+    if (folderEditTitle) folderEditTitle.textContent = '编辑文件夹';
+    if (folderEditName) folderEditName.value = f.name || '';
+    shell.getBookmarksTree().then((list) => {
+      folderParentOptions = buildFolderOptionsExcluding(list, f.id);
+      setFolderParentValue(f.parentId || '');
+    }).catch(() => {});
+    if (folderBtnDelete) folderBtnDelete.style.display = '';
+  }
+
+  if (folderParentTrigger) {
+    folderParentTrigger.addEventListener('click', (e) => {
+      e.stopPropagation();
+      toggleFolderParentDropdown();
+    });
+    folderParentTrigger.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleFolderParentDropdown(); }
+      else if (e.key === 'Escape') { folderParentDropdown.classList.add('hidden'); folderParentTrigger.classList.remove('open'); }
+    });
+  }
+
+  document.addEventListener('mousedown', (e) => {
+    if (!folderParentDropdown || folderParentDropdown.classList.contains('hidden')) return;
+    if (folderParentDropdown.contains(e.target)) return;
+    if (folderParentTrigger && folderParentTrigger.contains(e.target)) return;
+    folderParentDropdown.classList.add('hidden');
+    if (folderParentTrigger) folderParentTrigger.classList.remove('open');
+  });
+
+  window.addEventListener('resize', positionFolderParentDropdown);
+
+  if (folderBtnCancel) folderBtnCancel.addEventListener('click', () => closePanel());
+
+  if (folderBtnSave) {
+    folderBtnSave.addEventListener('click', async () => {
+      if (!folderEditState.folder) { closePanel(); return; }
+      const f = folderEditState.folder;
+      const newName = (folderEditName && folderEditName.value.trim()) || f.name || '文件夹';
+      const newParent = folderParentValue || '';
+      try {
+        if (newName !== (f.name || '')) {
+          await shell.renameFolder(f.id, newName).catch(() => {});
+        }
+        if ((f.parentId || '') !== newParent) {
+          await shell.moveBookmark(f.id, newParent, null).catch(() => {});
+        }
+        closePanel();
+        renderBookmarks();
+      } catch (err) {}
+    });
+  }
+
+  if (folderBtnDelete) {
+    folderBtnDelete.addEventListener('click', async () => {
+      if (!folderEditState.folder) return;
+      const f = folderEditState.folder;
+      if (!window.confirm('删除文件夹「' + (f.name || '') + '」及其全部内容？')) return;
+      await shell.deleteFolder(f.id).catch(() => {});
+      closePanel();
+      renderBookmarks();
+      updateBookmarkButtonState();
+    });
   }
 
   // ── 通用输入弹窗 ──
