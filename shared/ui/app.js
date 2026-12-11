@@ -655,19 +655,24 @@
     newBtn.textContent = '＋ 新建文件夹';
     newBtn.addEventListener('mousedown', (ev) => {
       ev.preventDefault();
+      console.log('[folder-parent] new folder clicked');
       folderParentDropdown.classList.add('hidden');
       if (folderParentTrigger) folderParentTrigger.classList.remove('open');
       const parentForNew = folderParentValue || '';
-      customPrompt('新建文件夹', '新建文件夹', async (name) => {
-        const trimmed = (name || '').trim();
-        if (!trimmed) return;
-        const newList = await shell.createFolder(trimmed, parentForNew).catch(() => []);
-        const excludeId = folderEditState.folder ? folderEditState.folder.id : null;
-        folderParentOptions = buildFolderOptionsExcluding(newList || [], excludeId);
-        const newFolder = (newList || []).find(x => x.type === 'folder' && x.name === trimmed && (x.parentId || '') === parentForNew);
-        if (newFolder) setFolderParentValue(newFolder.id);
-        else setFolderParentValue(parentForNew);
-      }, 'folder-edit');
+      try {
+        customPrompt('新建文件夹', '新建文件夹', async (name) => {
+          const trimmed = (name || '').trim();
+          if (!trimmed) return;
+          const newList = await shell.createFolder(trimmed, parentForNew).catch(() => []);
+          const excludeId = folderEditState.folder ? folderEditState.folder.id : null;
+          folderParentOptions = buildFolderOptionsExcluding(newList || [], excludeId);
+          const newFolder = (newList || []).find(x => x.type === 'folder' && x.name === trimmed && (x.parentId || '') === parentForNew);
+          if (newFolder) setFolderParentValue(newFolder.id);
+          else setFolderParentValue(parentForNew);
+        }, 'folder-edit');
+      } catch (err) {
+        console.log('[folder-parent] customPrompt failed: ' + (err && err.message ? err.message : err));
+      }
     });
     folderParentDropdown.appendChild(newBtn);
     folderParentDropdown.style.maxHeight = '220px';
@@ -909,18 +914,23 @@
     newBtn.textContent = '＋ 新建文件夹';
     newBtn.addEventListener('mousedown', (ev) => {
       ev.preventDefault();
+      console.log('[bm-parent] new folder clicked');
       bmParentDropdown.classList.add('hidden');
       if (bmParentTrigger) bmParentTrigger.classList.remove('open');
       const parentForNew = bmParentValue || '';
-      customPrompt('新建文件夹', '新建文件夹', async (name) => {
-        const trimmed = (name || '').trim();
-        if (!trimmed) return;
-        const newList = await shell.createFolder(trimmed, parentForNew).catch(() => []);
-        bmParentOptions = buildFolderOptions(newList || []);
-        const newFolder = (newList || []).find(x => x.type === 'folder' && x.name === trimmed && (x.parentId || '') === parentForNew);
-        if (newFolder) setBmParentValue(newFolder.id);
-        else setBmParentValue(parentForNew);
-      }, 'bookmark-edit');
+      try {
+        customPrompt('新建文件夹', '新建文件夹', async (name) => {
+          const trimmed = (name || '').trim();
+          if (!trimmed) return;
+          const newList = await shell.createFolder(trimmed, parentForNew).catch(() => []);
+          bmParentOptions = buildFolderOptions(newList || []);
+          const newFolder = (newList || []).find(x => x.type === 'folder' && x.name === trimmed && (x.parentId || '') === parentForNew);
+          if (newFolder) setBmParentValue(newFolder.id);
+          else setBmParentValue(parentForNew);
+        }, 'bookmark-edit');
+      } catch (err) {
+        console.log('[bm-parent] customPrompt failed: ' + (err && err.message ? err.message : err));
+      }
     });
     bmParentDropdown.appendChild(newBtn);
     bmParentDropdown.style.maxHeight = '220px';
