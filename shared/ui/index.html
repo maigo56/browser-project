@@ -144,6 +144,17 @@
   #bm-batch-move-dropdown { position: fixed; background: #fff; border: 1px solid #d5d8dc; border-radius: 6px; box-shadow: 0 4px 12px rgba(0,0,0,0.18); max-height: 220px; overflow-y: auto; z-index: 99999; }
   #bm-batch-move-dropdown.hidden { display: none; }
 
+  /* 菜单下拉列表 */
+  .popup-menu { position: fixed; min-width: 160px; background: #fff; border: 1px solid #d5d8dc; border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,0.2); z-index: 99998; padding: 4px 0; }
+  .popup-menu.hidden { display: none; }
+  .popup-menu-item { padding: 9px 14px; font-size: 13px; color: #222; cursor: pointer; display: flex; align-items: center; justify-content: space-between; user-select: none; }
+  .popup-menu-item:hover { background: #f0f5f9; }
+  .popup-menu-item .popup-menu-arrow { color: #888; font-size: 11px; margin-left: 8px; }
+  .popup-menu-header { display: flex; align-items: center; padding: 6px 8px 8px; border-bottom: 1px solid #f0f0f0; position: relative; }
+  .popup-menu-back { cursor: pointer; color: #4a90e2; font-size: 16px; padding: 2px 8px; border-radius: 4px; line-height: 1; user-select: none; }
+  .popup-menu-back:hover { background: #e8f1fb; }
+  .popup-menu-title { flex: 1; text-align: center; font-size: 13px; font-weight: 600; color: #333; }
+
   /* 标签列表 */
   .tab-item { display: flex; align-items: center; padding: 10px 16px; gap: 8px; cursor: pointer; border-bottom: 1px solid #f5f5f5; }
   .tab-item:hover { background: #f5f6f7; }
@@ -456,6 +467,9 @@
       </div>
     </div>
   </div>
+
+  <div id="menu-popup" class="popup-menu hidden"></div>
+  <div id="history-popup" class="popup-menu hidden"></div>
 
   <script src="app.js"></script>
   <script>
