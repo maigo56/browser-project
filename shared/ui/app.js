@@ -1755,7 +1755,119 @@
     else openBookmarkEdit('add', null);
   });
 
-  btnMenu.addEventListener('click', () => openPanel('menu'));
+  const menuPopup = document.getElementById('menu-popup');
+  const historyPopup = document.getElementById('history-popup');
+
+  function closeMenuPopups() {
+    if (menuPopup) menuPopup.classList.add('hidden');
+    if (historyPopup) historyPopup.classList.add('hidden');
+  }
+
+  function positionPopup(popup, anchorRect) {
+    if (!popup) return;
+    popup.classList.remove('hidden');
+    const pr = popup.getBoundingClientRect();
+    const winW = window.innerWidth;
+    const winH = window.innerHeight;
+    let left = anchorRect.right - pr.width;
+    if (left < 8) left = 8;
+    if (left + pr.width > winW - 8) left = winW - pr.width - 8;
+    popup.style.left = left + 'px';
+    const isAndroid = document.body.classList.contains('android');
+    let top;
+    if (isAndroid) {
+      top = anchorRect.top - pr.height - 4;
+      if (top < 8) top = anchorRect.bottom + 4;
+    } else {
+      top = anchorRect.bottom + 4;
+      if (top + pr.height > winH - 8) top = anchorRect.top - pr.height - 4;
+    }
+    popup.style.top = top + 'px';
+  }
+
+  function buildMenuPopup() {
+    if (!menuPopup) return;
+    menuPopup.innerHTML = '';
+    const items = [
+      { label: '书签', action: 'bookmarks' },
+      { label: '历史', action: 'history-submenu', arrow: '▸' },
+      { label: 'TTS 设置', action: 'settings' }
+    ];
+    items.forEach(it => {
+      const el = document.createElement('div');
+      el.className = 'popup-menu-item';
+      const label = document.createElement('span');
+      label.textContent = it.label;
+      el.appendChild(label);
+      if (it.arrow) {
+        const arrow = document.createElement('span');
+        arrow.className = 'popup-menu-arrow';
+        arrow.textContent = it.arrow;
+        el.appendChild(arrow);
+      }
+      el.addEventListener('click', () => {
+        if (it.action === 'history-submenu') {
+          menuPopup.classList.add('hidden');
+          buildHistoryPopup();
+          if (historyPopup) positionPopup(historyPopup, btnMenu.getBoundingClientRect());
+        } else {
+          closeMenuPopups();
+          if (it.action === 'bookmarks') openPanel('bookmark');
+          else if (it.action === 'settings') openPanel('settings');
+        }
+      });
+      menuPopup.appendChild(el);
+    });
+  }
+
+  function buildHistoryPopup() {
+    if (!historyPopup) return;
+    historyPopup.innerHTML = '';
+    const items = [
+      { label: '最近关闭的标签页', action: 'closed-tabs' },
+      { label: '历史记录', action: 'history' }
+    ];
+    items.forEach(it => {
+      const el = document.createElement('div');
+      el.className = 'popup-menu-item';
+      const label = document.createElement('span');
+      label.textContent = it.label;
+      el.appendChild(label);
+      el.addEventListener('click', () => {
+        closeMenuPopups();
+        if (it.action === 'closed-tabs') openPanel('closed-tabs');
+        else if (it.action === 'history') openPanel('history');
+      });
+      historyPopup.appendChild(el);
+    });
+  }
+
+  function showMenuPopup() {
+    if (!menuPopup) return;
+    closeMenuPopups();
+    buildMenuPopup();
+    positionPopup(menuPopup, btnMenu.getBoundingClientRect());
+  }
+
+  if (btnMenu) {
+    btnMenu.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (menuPopup && !menuPopup.classList.contains('hidden')) {
+        closeMenuPopups();
+        return;
+      }
+      showMenuPopup();
+    });
+  }
+
+  document.addEventListener('mousedown', (e) => {
+    if (menuPopup && !menuPopup.classList.contains('hidden') && !menuPopup.contains(e.target) && btnMenu && !btnMenu.contains(e.target)) {
+      menuPopup.classList.add('hidden');
+    }
+    if (historyPopup && !historyPopup.classList.contains('hidden') && !historyPopup.contains(e.target) && btnMenu && !btnMenu.contains(e.target)) {
+      historyPopup.classList.add('hidden');
+    }
+  });
   if (btnTabs) btnTabs.addEventListener('click', () => openPanel('tab'));
 
   // ── 浮窗（仅 Android）──
