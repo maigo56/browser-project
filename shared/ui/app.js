@@ -543,6 +543,13 @@
       if (folderParentDropdown) folderParentDropdown.classList.add('hidden');
       if (folderParentTrigger) folderParentTrigger.classList.remove('open');
       promptCallback = null;
+      if (bookmarkPanel) bookmarkPanel.classList.toggle('hidden', prev !== 'bookmark');
+      if (settingsPanel) settingsPanel.classList.toggle('hidden', prev !== 'settings');
+      if (tabPanel) tabPanel.classList.toggle('hidden', prev !== 'tab');
+      if (historyPanel) historyPanel.classList.toggle('hidden', prev !== 'history');
+      if (closedTabsPanel) closedTabsPanel.classList.toggle('hidden', prev !== 'closed-tabs');
+      if (bookmarkEditPanel) bookmarkEditPanel.classList.toggle('hidden', prev !== 'bookmark-edit');
+      if (folderEditPanel) folderEditPanel.classList.toggle('hidden', prev !== 'folder-edit');
       if (prev === 'bookmark') renderBookmarks();
       syncUiHeight();
       return;
