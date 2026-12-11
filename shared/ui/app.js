@@ -1823,6 +1823,24 @@
   function buildHistoryPopup() {
     if (!historyPopup) return;
     historyPopup.innerHTML = '';
+    const header = document.createElement('div');
+    header.className = 'popup-menu-header';
+    const back = document.createElement('span');
+    back.className = 'popup-menu-back';
+    back.textContent = '‹';
+    back.title = '返回';
+    back.addEventListener('click', (e) => {
+      e.stopPropagation();
+      historyPopup.classList.add('hidden');
+      buildMenuPopup();
+      if (menuPopup) positionPopup(menuPopup, btnMenu.getBoundingClientRect());
+    });
+    const title = document.createElement('span');
+    title.className = 'popup-menu-title';
+    title.textContent = '历史';
+    header.appendChild(back);
+    header.appendChild(title);
+    historyPopup.appendChild(header);
     const items = [
       { label: '最近关闭的标签页', action: 'closed-tabs' },
       { label: '历史记录', action: 'history' }
