@@ -667,35 +667,6 @@
       });
       folderParentDropdown.appendChild(el);
     });
-    const divider = document.createElement('div');
-    divider.style.cssText = 'height:1px;background:#f0f0f0;margin:4px 0;';
-    folderParentDropdown.appendChild(divider);
-    const newBtn = document.createElement('div');
-    newBtn.className = 'bm-parent-option';
-    newBtn.style.color = '#4a90e2';
-    newBtn.textContent = '＋ 新建文件夹';
-    newBtn.addEventListener('mousedown', (ev) => {
-      ev.preventDefault();
-      console.log('[folder-parent] new folder clicked');
-      folderParentDropdown.classList.add('hidden');
-      if (folderParentTrigger) folderParentTrigger.classList.remove('open');
-      const parentForNew = folderParentValue || '';
-      try {
-        customPrompt('新建文件夹', '新建文件夹', async (name) => {
-          const trimmed = (name || '').trim();
-          if (!trimmed) return;
-          const newList = await shell.createFolder(trimmed, parentForNew).catch(() => []);
-          const excludeId = folderEditState.folder ? folderEditState.folder.id : null;
-          folderParentOptions = buildFolderOptionsExcluding(newList || [], excludeId);
-          const newFolder = (newList || []).find(x => x.type === 'folder' && x.name === trimmed && (x.parentId || '') === parentForNew);
-          if (newFolder) setFolderParentValue(newFolder.id);
-          else setFolderParentValue(parentForNew);
-        }, 'folder-edit');
-      } catch (err) {
-        console.log('[folder-parent] customPrompt failed: ' + (err && err.message ? err.message : err));
-      }
-    });
-    folderParentDropdown.appendChild(newBtn);
     folderParentDropdown.style.maxHeight = '220px';
     if (!folderParentDropdown.classList.contains('hidden')) positionFolderParentDropdown();
   }
@@ -715,6 +686,14 @@
   }
 
   function openFolderEdit(folder, mode, defaultParent, returnTo) {
+    if (mode === 'create' && panelOpen === 'folder-edit' && !folderEditSnapshot) {
+      folderEditSnapshot = {
+        mode: folderEditState.mode,
+        folder: folderEditState.folder,
+        defaultParent: folderEditState.defaultParent,
+        returnTo: folderEditState.returnTo
+      };
+    }
     folderEditState.mode = mode || 'edit';
     folderEditState.folder = folder || null;
     folderEditState.defaultParent = defaultParent || '';
@@ -969,34 +948,6 @@
       });
       bmParentDropdown.appendChild(el);
     });
-    const divider = document.createElement('div');
-    divider.style.cssText = 'height:1px;background:#f0f0f0;margin:4px 0;';
-    bmParentDropdown.appendChild(divider);
-    const newBtn = document.createElement('div');
-    newBtn.className = 'bm-parent-option';
-    newBtn.style.color = '#4a90e2';
-    newBtn.textContent = '＋ 新建文件夹';
-    newBtn.addEventListener('mousedown', (ev) => {
-      ev.preventDefault();
-      console.log('[bm-parent] new folder clicked');
-      bmParentDropdown.classList.add('hidden');
-      if (bmParentTrigger) bmParentTrigger.classList.remove('open');
-      const parentForNew = bmParentValue || '';
-      try {
-        customPrompt('新建文件夹', '新建文件夹', async (name) => {
-          const trimmed = (name || '').trim();
-          if (!trimmed) return;
-          const newList = await shell.createFolder(trimmed, parentForNew).catch(() => []);
-          bmParentOptions = buildFolderOptions(newList || []);
-          const newFolder = (newList || []).find(x => x.type === 'folder' && x.name === trimmed && (x.parentId || '') === parentForNew);
-          if (newFolder) setBmParentValue(newFolder.id);
-          else setBmParentValue(parentForNew);
-        }, 'bookmark-edit');
-      } catch (err) {
-        console.log('[bm-parent] customPrompt failed: ' + (err && err.message ? err.message : err));
-      }
-    });
-    bmParentDropdown.appendChild(newBtn);
     bmParentDropdown.style.maxHeight = '220px';
     if (!bmParentDropdown.classList.contains('hidden')) positionBmParentDropdown();
   }
