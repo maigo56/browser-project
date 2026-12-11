@@ -205,6 +205,8 @@
   .bm-parent-option { padding: 8px 12px; font-size: 13px; color: #333; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .bm-parent-option:hover { background: #f0f5f9; }
   .bm-parent-option.selected { background: #e8f1fb; color: #2b5d8a; }
+  .bm-new-folder-inline { display: inline-block; margin-top: 6px; color: #4a90e2; font-size: 12px; cursor: pointer; padding: 3px 6px; border-radius: 4px; user-select: none; }
+  .bm-new-folder-inline:hover { background: #e8f1fb; }
 
   #bm-tag-dropdown { position: fixed; background: #fff; border: 1px solid #d5d8dc; border-radius: 6px; box-shadow: 0 4px 12px rgba(0,0,0,0.18); max-height: 220px; overflow-y: auto; z-index: 99999; }
   #bm-tag-dropdown.hidden { display: none; }
@@ -384,6 +386,7 @@
             <span class="bm-parent-arrow">▼</span>
           </div>
           <div id="folder-parent-dropdown" class="hidden"></div>
+          <span id="folder-new-folder-inline" class="bm-new-folder-inline">＋ 新建文件夹</span>
         </div>
       </div>
       <div class="bm-footer" style="display:flex;justify-content:flex-end;gap:8px;padding:8px 16px 14px;border-top:1px solid #f0f0f0;">
@@ -424,6 +427,7 @@
             <span class="bm-parent-arrow">▼</span>
           </div>
           <div id="bm-parent-dropdown" class="hidden"></div>
+          <span id="bm-new-folder-inline" class="bm-new-folder-inline">＋ 新建文件夹</span>
         </div>
         <div class="bm-field">
           <label class="bm-field-label">标签</label>
