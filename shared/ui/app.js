@@ -316,6 +316,8 @@
   let lastTabs = [];
   let panelOpen = null;
   let panelReturnTo = null;
+  let panelReturnToStack = [];
+  let folderEditSnapshot = null;
   let ttsState = 'idle';
   let ttsIndex = 0;
   let ttsTotal = 0;
