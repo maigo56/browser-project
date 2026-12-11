@@ -287,7 +287,7 @@
   const folderBtnDelete = $('folder-btn-delete');
   const folderBtnCancel = $('folder-btn-cancel');
   const folderBtnSave = $('folder-btn-save');
-  let folderEditState = { mode: 'edit', folder: null };
+  let folderEditState = { mode: 'edit', folder: null, defaultParent: '', returnTo: 'bookmark' };
   let folderParentOptions = [];
   let folderParentValue = '';
   const bookmarkEditPanel = $('bookmark-edit-panel');
@@ -693,22 +693,30 @@
     }
   }
 
-  function openFolderEdit(folder) {
-    folderEditState.mode = 'edit';
+  function openFolderEdit(folder, mode, defaultParent, returnTo) {
+    folderEditState.mode = mode || 'edit';
     folderEditState.folder = folder || null;
-    openPanel('folder-edit', 'bookmark');
+    folderEditState.defaultParent = defaultParent || '';
+    folderEditState.returnTo = returnTo || 'bookmark';
+    openPanel('folder-edit', folderEditState.returnTo);
   }
 
   function renderFolderEdit() {
-    if (!folderEditState.folder) return;
+    const isCreate = folderEditState.mode === 'create';
     const f = folderEditState.folder;
-    if (folderEditTitle) folderEditTitle.textContent = '编辑文件夹';
-    if (folderEditName) folderEditName.value = f.name || '';
+    if (!isCreate && !f) return;
+    if (folderEditTitle) folderEditTitle.textContent = isCreate ? '新建文件夹' : '编辑文件夹';
+    if (folderEditName) folderEditName.value = isCreate ? '新建文件夹' : (f.name || '');
     shell.getBookmarksTree().then((list) => {
-      folderParentOptions = buildFolderOptionsExcluding(list, f.id);
-      setFolderParentValue(f.parentId || '');
+      if (isCreate) {
+        folderParentOptions = buildFolderOptions(list);
+        setFolderParentValue(folderEditState.defaultParent);
+      } else {
+        folderParentOptions = buildFolderOptionsExcluding(list, f.id);
+        setFolderParentValue(f.parentId || '');
+      }
     }).catch(() => {});
-    if (folderBtnDelete) folderBtnDelete.style.display = '';
+    if (folderBtnDelete) folderBtnDelete.style.display = isCreate ? 'none' : '';
   }
 
   if (folderParentTrigger) {
