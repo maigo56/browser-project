@@ -1317,6 +1317,31 @@
     const count = document.createElement('span');
     count.className = 'bm-folder-count';
     count.textContent = String(countFolderItems(list, folder.id));
+    const addSubBtn = document.createElement('span');
+    addSubBtn.className = 'bm-folder-add';
+    addSubBtn.textContent = '+';
+    addSubBtn.title = '新建子文件夹';
+    addSubBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      customPrompt('新建子文件夹', '新建文件夹', async (name) => {
+        const trimmed = (name || '').trim();
+        if (!trimmed) return;
+        bmCollapsed[folder.id] = false;
+        await shell.createFolder(trimmed, folder.id).catch(() => {});
+        renderBookmarks();
+      });
+    });
+
+    const editBtn = document.createElement('span');
+    editBtn.className = 'bm-folder-del';
+    editBtn.textContent = '✎';
+    editBtn.title = '编辑文件夹';
+    editBtn.style.color = '#4a90e2';
+    editBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      openFolderEdit(folder);
+    });
+
     const delBtn = document.createElement('span');
     delBtn.className = 'bm-folder-del';
     delBtn.textContent = '✕';
@@ -1332,6 +1357,8 @@
     header.appendChild(icon);
     header.appendChild(name);
     header.appendChild(count);
+    header.appendChild(addSubBtn);
+    header.appendChild(editBtn);
     header.appendChild(delBtn);
 
     header.addEventListener('dragstart', (e) => {
@@ -1366,12 +1393,7 @@
     });
     name.addEventListener('dblclick', (e) => {
       e.stopPropagation();
-      customPrompt('重命名文件夹', folder.name || '', async (next) => {
-        const trimmed = (next || '').trim();
-        if (!trimmed) return;
-        await shell.renameFolder(folder.id, trimmed).catch(() => {});
-        renderBookmarks();
-      });
+      openFolderEdit(folder);
     });
     wrap.appendChild(header);
     if (!isCollapsed) {
