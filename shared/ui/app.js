@@ -646,6 +646,30 @@
       });
       folderParentDropdown.appendChild(el);
     });
+    const divider = document.createElement('div');
+    divider.style.cssText = 'height:1px;background:#f0f0f0;margin:4px 0;';
+    folderParentDropdown.appendChild(divider);
+    const newBtn = document.createElement('div');
+    newBtn.className = 'bm-parent-option';
+    newBtn.style.color = '#4a90e2';
+    newBtn.textContent = '＋ 新建文件夹';
+    newBtn.addEventListener('mousedown', (ev) => {
+      ev.preventDefault();
+      folderParentDropdown.classList.add('hidden');
+      if (folderParentTrigger) folderParentTrigger.classList.remove('open');
+      const parentForNew = folderParentValue || '';
+      customPrompt('新建文件夹', '新建文件夹', async (name) => {
+        const trimmed = (name || '').trim();
+        if (!trimmed) return;
+        const newList = await shell.createFolder(trimmed, parentForNew).catch(() => []);
+        const excludeId = folderEditState.folder ? folderEditState.folder.id : null;
+        folderParentOptions = buildFolderOptionsExcluding(newList || [], excludeId);
+        const newFolder = (newList || []).find(x => x.type === 'folder' && x.name === trimmed && (x.parentId || '') === parentForNew);
+        if (newFolder) setFolderParentValue(newFolder.id);
+        else setFolderParentValue(parentForNew);
+      }, 'folder-edit');
+    });
+    folderParentDropdown.appendChild(newBtn);
     folderParentDropdown.style.maxHeight = '220px';
     if (!folderParentDropdown.classList.contains('hidden')) positionFolderParentDropdown();
   }
@@ -876,6 +900,29 @@
       });
       bmParentDropdown.appendChild(el);
     });
+    const divider = document.createElement('div');
+    divider.style.cssText = 'height:1px;background:#f0f0f0;margin:4px 0;';
+    bmParentDropdown.appendChild(divider);
+    const newBtn = document.createElement('div');
+    newBtn.className = 'bm-parent-option';
+    newBtn.style.color = '#4a90e2';
+    newBtn.textContent = '＋ 新建文件夹';
+    newBtn.addEventListener('mousedown', (ev) => {
+      ev.preventDefault();
+      bmParentDropdown.classList.add('hidden');
+      if (bmParentTrigger) bmParentTrigger.classList.remove('open');
+      const parentForNew = bmParentValue || '';
+      customPrompt('新建文件夹', '新建文件夹', async (name) => {
+        const trimmed = (name || '').trim();
+        if (!trimmed) return;
+        const newList = await shell.createFolder(trimmed, parentForNew).catch(() => []);
+        bmParentOptions = buildFolderOptions(newList || []);
+        const newFolder = (newList || []).find(x => x.type === 'folder' && x.name === trimmed && (x.parentId || '') === parentForNew);
+        if (newFolder) setBmParentValue(newFolder.id);
+        else setBmParentValue(parentForNew);
+      }, 'bookmark-edit');
+    });
+    bmParentDropdown.appendChild(newBtn);
     bmParentDropdown.style.maxHeight = '220px';
     if (!bmParentDropdown.classList.contains('hidden')) positionBmParentDropdown();
   }
