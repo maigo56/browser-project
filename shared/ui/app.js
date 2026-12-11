@@ -737,12 +737,12 @@
   }
 
   // ── 通用输入弹窗 ──
-  function customPrompt(title, defaultValue, onConfirm) {
+  function customPrompt(title, defaultValue, onConfirm, returnTo) {
     if (!promptPanel) return;
     if (promptTitle) promptTitle.textContent = title || '输入';
     if (promptInput) promptInput.value = defaultValue || '';
     promptCallback = onConfirm || null;
-    openPanel('prompt', 'bookmark');
+    openPanel('prompt', returnTo || 'bookmark');
     setTimeout(() => {
       if (promptInput) { promptInput.focus(); promptInput.select(); }
     }, 60);
