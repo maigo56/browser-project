@@ -736,10 +736,27 @@
 
   if (folderBtnSave) {
     folderBtnSave.addEventListener('click', async () => {
-      if (!folderEditState.folder) { closePanel(); return; }
-      const f = folderEditState.folder;
-      const newName = (folderEditName && folderEditName.value.trim()) || f.name || '文件夹';
+      const isCreate = folderEditState.mode === 'create';
+      const newName = (folderEditName && folderEditName.value.trim()) || '新建文件夹';
       const newParent = folderParentValue || '';
+      if (isCreate) {
+        const prev = folderEditState.returnTo;
+        const newList = await shell.createFolder(newName, newParent).catch(() => []);
+        const newFolder = (newList || []).find(x => x.type === 'folder' && x.name === newName && (x.parentId || '') === newParent);
+        const newId = newFolder ? newFolder.id : newParent;
+        if (prev === 'bookmark-edit') {
+          bmParentOptions = buildFolderOptions(newList || []);
+        } else if (prev === 'folder-edit') {
+          const excludeId = folderEditState.folder ? folderEditState.folder.id : null;
+          folderParentOptions = buildFolderOptionsExcluding(newList || [], excludeId);
+        }
+        closePanel();
+        if (prev === 'bookmark-edit') setBmParentValue(newId);
+        else if (prev === 'folder-edit') setFolderParentValue(newId);
+        return;
+      }
+      const f = folderEditState.folder;
+      if (!f) { closePanel(); return; }
       try {
         if (newName !== (f.name || '')) {
           await shell.renameFolder(f.id, newName).catch(() => {});
@@ -750,6 +767,24 @@
         closePanel();
         renderBookmarks();
       } catch (err) {}
+    });
+  }
+
+  const bmNewFolderInline = document.getElementById('bm-new-folder-inline');
+  if (bmNewFolderInline) {
+    bmNewFolderInline.addEventListener('click', () => {
+      if (bmParentDropdown) bmParentDropdown.classList.add('hidden');
+      if (bmParentTrigger) bmParentTrigger.classList.remove('open');
+      openFolderEdit(null, 'create', bmParentValue || '', 'bookmark-edit');
+    });
+  }
+
+  const folderNewFolderInline = document.getElementById('folder-new-folder-inline');
+  if (folderNewFolderInline) {
+    folderNewFolderInline.addEventListener('click', () => {
+      if (folderParentDropdown) folderParentDropdown.classList.add('hidden');
+      if (folderParentTrigger) folderParentTrigger.classList.remove('open');
+      openFolderEdit(null, 'create', folderParentValue || '', 'folder-edit');
     });
   }
 
