@@ -110,6 +110,8 @@
   .bm-folder .bm-folder-icon { font-size: 15px; flex-shrink: 0; }
   .bm-folder .bm-folder-name { flex: 1; min-width: 0; font-size: 13px; color: #333; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 500; }
   .bm-folder .bm-folder-count { font-size: 11px; color: #999; flex-shrink: 0; margin-right: 4px; }
+  .bm-folder .bm-folder-add { color: #4a90e2; padding: 2px 7px; cursor: pointer; border-radius: 4px; font-size: 15px; font-weight: 600; flex-shrink: 0; line-height: 1; }
+  .bm-folder .bm-folder-add:hover { background: #e8f1fb; }
   .bm-folder .bm-folder-del { color: #aaa; padding: 3px 6px; cursor: pointer; border-radius: 4px; font-size: 11px; flex-shrink: 0; }
   .bm-folder .bm-folder-del:hover { background: #f0f0f0; color: #d33; }
   .bm-folder-children.collapsed { display: none; }
@@ -321,6 +323,32 @@
         <button id="history-del-all" class="danger">全部删除</button>
       </div>
       <div id="history-list" class="panel-body"></div>
+    </div>
+
+    <div id="folder-edit-panel" class="panel hidden">
+      <div class="panel-header">
+        <span id="folder-edit-title">编辑文件夹</span>
+        <span class="panel-close" data-close="folder-edit">✕</span>
+      </div>
+      <div class="panel-body" style="padding:12px 16px 8px;">
+        <div class="bm-field">
+          <label class="bm-field-label">名称</label>
+          <input type="text" id="folder-edit-name" class="bm-input" />
+        </div>
+        <div class="bm-field">
+          <label class="bm-field-label">位置</label>
+          <div id="folder-parent-trigger" tabindex="0">
+            <span class="bm-parent-label">根目录</span>
+            <span class="bm-parent-arrow">▼</span>
+          </div>
+          <div id="folder-parent-dropdown" class="hidden"></div>
+        </div>
+      </div>
+      <div class="bm-footer" style="display:flex;justify-content:flex-end;gap:8px;padding:8px 16px 14px;border-top:1px solid #f0f0f0;">
+        <button id="folder-btn-delete" class="bm-btn danger" style="margin-right:auto;">删除</button>
+        <button id="folder-btn-cancel" class="bm-btn secondary">取消</button>
+        <button id="folder-btn-save" class="bm-btn primary">保存</button>
+      </div>
     </div>
 
     <div id="prompt-panel" class="panel hidden">
