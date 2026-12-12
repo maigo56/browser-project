@@ -389,6 +389,167 @@ function buildSyncJson() {
   return JSON.stringify(collectSyncPayload(), null, 2);
 }
 
+const conflictsPath = path.join(userDataDir, 'conflicts.json');
+
+function readConflicts() {
+  const arr = readJsonSafe(conflictsPath, null);
+  return Array.isArray(arr) ? arr : [];
+}
+function writeConflicts(arr) { return writeJsonSafe(conflictsPath, arr); }
+
+function compareBookmark(local, remote) {
+  const l = { title: local.title || '', parentId: local.parentId || '', tags: Array.isArray(local.tags) ? local.tags.slice().sort() : [] };
+  const r = { title: remote.title || '', parentId: remote.parentId || '', tags: Array.isArray(remote.tags) ? remote.tags.slice().sort() : [] };
+  const diffs = [];
+  if (l.title !== r.title) diffs.push('title');
+  if (l.parentId !== r.parentId) diffs.push('parentId');
+  if (JSON.stringify(l.tags) !== JSON.stringify(r.tags)) diffs.push('tags');
+  return diffs;
+}
+
+function compareHistory(local, remote) {
+  const l = { title: local.title || '', visitedAt: local.visitedAt || 0 };
+  const r = { title: remote.title || '', visitedAt: remote.visitedAt || 0 };
+  const diffs = [];
+  if (l.title !== r.title) diffs.push('title');
+  if (l.visitedAt !== r.visitedAt) diffs.push('visitedAt');
+  return diffs;
+}
+
+function mergeBookmarks(localList, remoteList) {
+  const result = localList.slice();
+  const conflicts = [];
+  const byUrl = new Map();
+  for (const b of localList) if (b.type === 'bookmark' && b.url) byUrl.set(b.url, b);
+  for (const rb of remoteList) {
+    if (rb.type !== 'bookmark' || !rb.url) continue;
+    const lb = byUrl.get(rb.url);
+    if (!lb) {
+      result.push(rb);
+      continue;
+    }
+    const diffs = compareBookmark(lb, rb);
+    if (diffs.length > 0) {
+      conflicts.push({
+        type: 'bookmark',
+        key: rb.url,
+        reason: diffs.join(', '),
+        local: lb,
+        remote: rb
+      });
+    }
+  }
+  const remoteFolders = remoteList.filter(x => x.type === 'folder');
+  const localIds = new Set(localList.map(x => x.id));
+  for (const rf of remoteFolders) {
+    if (!localIds.has(rf.id)) result.push(rf);
+  }
+  return { merged: result, conflicts };
+}
+
+function mergeHistory(localList, remoteList) {
+  const result = localList.slice();
+  const conflicts = [];
+  const byKey = new Map();
+  for (const h of localList) {
+    const key = (h.url || '') + '|' + String(h.visitedAt || 0);
+    byKey.set(key, h);
+  }
+  for (const rh of remoteList) {
+    const key = (rh.url || '') + '|' + String(rh.visitedAt || 0);
+    const lh = byKey.get(key);
+    if (!lh) {
+      result.push(rh);
+      continue;
+    }
+    const diffs = compareHistory(lh, rh);
+    if (diffs.length > 0) {
+      conflicts.push({
+        type: 'history',
+        key: key,
+        reason: diffs.join(', '),
+        local: lh,
+        remote: rh
+      });
+    }
+  }
+  return { merged: result, conflicts };
+}
+
+function mergeSettings(local, remote) {
+  const diffs = [];
+  const keys = ['voiceName', 'rate', 'blockSize', 'scrollRatio'];
+  for (const k of keys) {
+    if (String(local[k] ?? '') !== String(remote[k] ?? '')) diffs.push(k);
+  }
+  if (diffs.length === 0) return { merged: local, conflicts: [] };
+  return {
+    merged: local,
+    conflicts: [{
+      type: 'settings',
+      key: 'settings',
+      reason: diffs.join(', '),
+      local: local,
+      remote: remote
+    }]
+  };
+}
+
+function applySyncPayload(payload, mode, source) {
+  if (!payload || typeof payload !== 'object' || !payload.data) {
+    return { ok: false, error: '导入数据格式无效' };
+  }
+  const data = payload.data;
+  const incomingBookmarks = Array.isArray(data.bookmarks) ? data.bookmarks : [];
+  const incomingHistory = Array.isArray(data.history) ? data.history : [];
+  const incomingSettings = data.settings && typeof data.settings === 'object' ? data.settings : {};
+  const localBookmarks = readBookmarks();
+  const localHistory = loadHistory();
+  const localSettings = readSettings();
+  if (mode === 'overwrite') {
+    writeBookmarks(incomingBookmarks);
+    historyCache = incomingHistory.slice();
+    scheduleHistoryWrite();
+    writeSettings(incomingSettings);
+    loadTtsOptions();
+    return { ok: true, mode: 'overwrite', stats: {
+      bookmarks: incomingBookmarks.length,
+      history: incomingHistory.length
+    }, conflicts: [] };
+  }
+  const bm = mergeBookmarks(localBookmarks, incomingBookmarks);
+  const hist = mergeHistory(localHistory, incomingHistory);
+  const sett = mergeSettings(localSettings, incomingSettings);
+  writeBookmarks(bm.merged);
+  historyCache = hist.merged;
+  scheduleHistoryWrite();
+  const allConflicts = [].concat(bm.conflicts, hist.conflicts, sett.conflicts);
+  if (allConflicts.length > 0) {
+    const existing = readConflicts();
+    const entry = {
+      id: 'c_' + Date.now() + '_' + Math.random().toString(36).substring(2, 8),
+      source: source || 'unknown',
+      createdAt: Date.now(),
+      items: allConflicts.map(c => ({
+        id: 'ci_' + Math.random().toString(36).substring(2, 8),
+        type: c.type,
+        key: c.key,
+        reason: c.reason,
+        local: c.local,
+        remote: c.remote,
+        resolved: null
+      }))
+    };
+    existing.unshift(entry);
+    while (existing.length > 10) existing.pop();
+    writeConflicts(existing);
+  }
+  return { ok: true, mode: 'merge', stats: {
+    bookmarks: bm.merged.length,
+    history: hist.merged.length
+  }, conflicts: allConflicts.map(c => ({ type: c.type, key: c.key, reason: c.reason })) };
+}
+
 function markSyncDirty() {
   const cfg = readWebdavConfig();
   if (!cfg.autoSync || !cfg.url) return;
@@ -1031,6 +1192,70 @@ ipcMain.handle('sync:set-device-name', (e, name) => {
 });
 ipcMain.handle('sync:get-devices', () => readDevices());
 ipcMain.handle('sync:get-webdav', () => readWebdavConfig());
+ipcMain.handle('sync:import-file', async () => {
+  try {
+    const result = await dialog.showOpenDialog({
+      title: '导入同步数据',
+      properties: ['openFile'],
+      filters: [{ name: 'JSON', extensions: ['json'] }]
+    });
+    if (result.canceled || !result.filePaths || result.filePaths.length === 0) {
+      return { ok: false, canceled: true };
+    }
+    const content = fs.readFileSync(result.filePaths[0], 'utf8');
+    const payload = JSON.parse(content);
+    return { ok: true, payload: payload };
+  } catch (e) {
+    return { ok: false, error: e.message || String(e) };
+  }
+});
+ipcMain.handle('sync:import-clip', () => {
+  try {
+    const { clipboard } = require('electron');
+    const text = clipboard.readText();
+    if (!text || !text.trim()) return { ok: false, error: '剪贴板为空' };
+    const payload = JSON.parse(text);
+    return { ok: true, payload: payload };
+  } catch (e) {
+    return { ok: false, error: '解析失败：' + (e.message || String(e)) };
+  }
+});
+ipcMain.handle('sync:apply-import', (e, payload, mode, source) => {
+  try {
+    return applySyncPayload(payload, mode || 'merge', source || 'manual');
+  } catch (e) {
+    return { ok: false, error: e.message || String(e) };
+  }
+});
+ipcMain.handle('sync:get-conflicts', () => readConflicts());
+ipcMain.handle('sync:clear-conflicts', () => { writeConflicts([]); return []; });
+ipcMain.handle('sync:resolve-conflict-item', (e, conflictId, itemId, choice) => {
+  const list = readConflicts();
+  const entry = list.find(c => c.id === conflictId);
+  if (!entry) return list;
+  const item = (entry.items || []).find(it => it.id === itemId);
+  if (!item) return list;
+  item.resolved = choice === 'local' ? 'local' : (choice === 'remote' ? 'remote' : null);
+  if (choice === 'remote' && item.type === 'bookmark') {
+    const bms = readBookmarks();
+    const idx = bms.findIndex(b => b.type === 'bookmark' && b.url === item.key);
+    if (idx >= 0) bms[idx] = item.remote;
+    else bms.push(item.remote);
+    writeBookmarks(bms);
+  } else if (choice === 'remote' && item.type === 'history') {
+    const hist = loadHistory();
+    for (let i = 0; i < hist.length; i++) {
+      const k = (hist[i].url || '') + '|' + String(hist[i].visitedAt || 0);
+      if (k === item.key) { hist[i] = item.remote; break; }
+    }
+    scheduleHistoryWrite();
+  } else if (choice === 'remote' && item.type === 'settings') {
+    writeSettings(item.remote);
+    loadTtsOptions();
+  }
+  writeConflicts(list);
+  return list;
+});
 ipcMain.handle('sync:export-file', async () => {
   try {
     const d = getOrCreateDevice();
