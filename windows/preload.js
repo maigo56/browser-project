@@ -27,6 +27,13 @@ contextBridge.exposeInMainWorld('browserShell', {
   deleteHistoryBefore: (ts) => ipcRenderer.invoke('history:delete-before', ts),
   getHistorySize: () => ipcRenderer.invoke('history:size'),
 
+  // 同步配置
+  getDevice: () => ipcRenderer.invoke('sync:get-device'),
+  setDeviceName: (name) => ipcRenderer.invoke('sync:set-device-name', name),
+  getDevices: () => ipcRenderer.invoke('sync:get-devices'),
+  getWebdav: () => ipcRenderer.invoke('sync:get-webdav'),
+  setWebdav: (cfg) => ipcRenderer.invoke('sync:set-webdav', cfg),
+
   // ── 导航控制 ──
   goBack: () => ipcRenderer.invoke('tab:go-back'),
   goForward: () => ipcRenderer.invoke('tab:go-forward'),
