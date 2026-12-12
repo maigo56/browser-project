@@ -522,6 +522,31 @@ class MainActivity : Activity() {
         }
     }
 
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == importFilePickerReq) {
+            if (resultCode == RESULT_OK && data?.data != null) {
+                try {
+                    val uri = data.data!!
+                    val text = contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() } ?: ""
+                    val payload = JSONObject(text)
+                    val result = applySyncPayload(payload, "merge", "file")
+                    evalUi("window.__androidSyncImportResult && window.__androidSyncImportResult(" + JSONObject.quote(result.toString()) + ");")
+                } catch (e: Exception) {
+                    val r = JSONObject()
+                    r.put("ok", false)
+                    r.put("error", e.message ?: "读取文件失败")
+                    evalUi("window.__androidSyncImportResult && window.__androidSyncImportResult(" + JSONObject.quote(r.toString()) + ");")
+                }
+            } else {
+                val r = JSONObject()
+                r.put("ok", false)
+                r.put("canceled", true)
+                evalUi("window.__androidSyncImportResult && window.__androidSyncImportResult(" + JSONObject.quote(r.toString()) + ");")
+            }
+        }
+    }
+
     override fun onPause() {
         super.onPause()
         saveTabsState()
@@ -811,6 +836,206 @@ class MainActivity : Activity() {
             Log.e("BrowserBridge", "exportSyncFile failed", e)
             Pair(false, e.message ?: "导出失败")
         }
+    }
+
+    private val importFilePickerReq = 0x8901
+    private var pendingImportJson = ""
+
+    private fun compareBookmark(local: JSONObject, remote: JSONObject): List<String> {
+        val diffs = mutableListOf<String>()
+        if (local.optString("title", "") != remote.optString("title", "")) diffs.add("title")
+        if (local.optString("parentId", "") != remote.optString("parentId", "")) diffs.add("parentId")
+        val lt = local.optJSONArray("tags") ?: JSONArray()
+        val rt = remote.optJSONArray("tags") ?: JSONArray()
+        val ltStr = (0 until lt.length()).map { lt.optString(it, "") }.sorted().joinToString(",")
+        val rtStr = (0 until rt.length()).map { rt.optString(it, "") }.sorted().joinToString(",")
+        if (ltStr != rtStr) diffs.add("tags")
+        return diffs
+    }
+
+    private fun compareHistory(local: JSONObject, remote: JSONObject): List<String> {
+        val diffs = mutableListOf<String>()
+        if (local.optString("title", "") != remote.optString("title", "")) diffs.add("title")
+        if (local.optLong("visitedAt", 0) != remote.optLong("visitedAt", 0)) diffs.add("visitedAt")
+        return diffs
+    }
+
+    private fun mergeBookmarks(localArr: JSONArray, remoteArr: JSONArray): Pair<JSONArray, MutableList<JSONObject>> {
+        val result = JSONArray()
+        for (i in 0 until localArr.length()) localArr.optJSONObject(i)?.let { result.put(it) }
+        val conflicts = mutableListOf<JSONObject>()
+        val byUrl = mutableMapOf<String, JSONObject>()
+        for (i in 0 until localArr.length()) {
+            val o = localArr.optJSONObject(i) ?: continue
+            if (o.optString("type", "") == "bookmark" && o.optString("url", "").isNotEmpty()) byUrl[o.optString("url")] = o
+        }
+        val localIds = mutableSetOf<String>()
+        for (i in 0 until localArr.length()) localArr.optJSONObject(i)?.let { localIds.add(it.optString("id", "")) }
+        for (i in 0 until remoteArr.length()) {
+            val rb = remoteArr.optJSONObject(i) ?: continue
+            if (rb.optString("type", "") == "bookmark" && rb.optString("url", "").isNotEmpty()) {
+                val lb = byUrl[rb.optString("url")]
+                if (lb == null) {
+                    result.put(rb)
+                } else {
+                    val diffs = compareBookmark(lb, rb)
+                    if (diffs.isNotEmpty()) {
+                        val c = JSONObject()
+                        c.put("type", "bookmark")
+                        c.put("key", rb.optString("url", ""))
+                        c.put("reason", diffs.joinToString(", "))
+                        c.put("local", lb)
+                        c.put("remote", rb)
+                        conflicts.add(c)
+                    }
+                }
+            }
+        }
+        for (i in 0 until remoteArr.length()) {
+            val rf = remoteArr.optJSONObject(i) ?: continue
+            if (rf.optString("type", "") == "folder" && !localIds.contains(rf.optString("id", ""))) {
+                result.put(rf)
+            }
+        }
+        return Pair(result, conflicts)
+    }
+
+    private fun mergeHistory(localArr: JSONArray, remoteArr: JSONArray): Pair<JSONArray, MutableList<JSONObject>> {
+        val result = JSONArray()
+        for (i in 0 until localArr.length()) localArr.optJSONObject(i)?.let { result.put(it) }
+        val conflicts = mutableListOf<JSONObject>()
+        val byKey = mutableMapOf<String, JSONObject>()
+        for (i in 0 until localArr.length()) {
+            val o = localArr.optJSONObject(i) ?: continue
+            byKey[(o.optString("url", "")) + "|" + o.optLong("visitedAt", 0)] = o
+        }
+        for (i in 0 until remoteArr.length()) {
+            val rh = remoteArr.optJSONObject(i) ?: continue
+            val key = (rh.optString("url", "")) + "|" + rh.optLong("visitedAt", 0)
+            val lh = byKey[key]
+            if (lh == null) {
+                result.put(rh)
+            } else {
+                val diffs = compareHistory(lh, rh)
+                if (diffs.isNotEmpty()) {
+                    val c = JSONObject()
+                    c.put("type", "history")
+                    c.put("key", key)
+                    c.put("reason", diffs.joinToString(", "))
+                    c.put("local", lh)
+                    c.put("remote", rh)
+                    conflicts.add(c)
+                }
+            }
+        }
+        return Pair(result, conflicts)
+    }
+
+    private fun mergeSettings(local: JSONObject, remote: JSONObject): Pair<JSONObject, MutableList<JSONObject>> {
+        val conflicts = mutableListOf<JSONObject>()
+        val diffs = mutableListOf<String>()
+        val keys = listOf("voiceName", "rate", "blockSize", "scrollRatio")
+        for (k in keys) {
+            if (local.optString(k, "") != remote.optString(k, "")) diffs.add(k)
+        }
+        if (diffs.isNotEmpty()) {
+            val c = JSONObject()
+            c.put("type", "settings")
+            c.put("key", "settings")
+            c.put("reason", diffs.joinToString(", "))
+            c.put("local", local)
+            c.put("remote", remote)
+            conflicts.add(c)
+        }
+        return Pair(local, conflicts)
+    }
+
+    private fun applySyncPayload(payload: JSONObject, mode: String, source: String): JSONObject {
+        val result = JSONObject()
+        try {
+            val data = payload.optJSONObject("data")
+            if (data == null) { result.put("ok", false); result.put("error", "导入数据格式无效"); return result }
+            val incBm = data.optJSONArray("bookmarks") ?: JSONArray()
+            val incHist = data.optJSONArray("history") ?: JSONArray()
+            val incSett = data.optJSONObject("settings") ?: JSONObject()
+            if (mode == "overwrite") {
+                writeBookmarks(incBm)
+                writeHistory(incHist)
+                writeSettings(incSett)
+                applySavedTtsRate()
+                result.put("ok", true)
+                result.put("mode", "overwrite")
+                val stats = JSONObject()
+                stats.put("bookmarks", incBm.length())
+                stats.put("history", incHist.length())
+                result.put("stats", stats)
+                result.put("conflicts", JSONArray())
+                return result
+            }
+            val localBm = readBookmarks()
+            val localHist = readHistory()
+            val localSett = readSettings()
+            val (mergedBm, bmConf) = mergeBookmarks(localBm, incBm)
+            val (mergedHist, histConf) = mergeHistory(localHist, incHist)
+            val (_, settConf) = mergeSettings(localSett, incSett)
+            writeBookmarks(mergedBm)
+            writeHistory(mergedHist)
+            val allConf = bmConf + histConf + settConf
+            if (allConf.isNotEmpty()) {
+                val existing = readConflicts()
+                val entry = JSONObject()
+                entry.put("id", "c_" + System.currentTimeMillis() + "_" + java.util.UUID.randomUUID().toString().take(6))
+                entry.put("source", source)
+                entry.put("createdAt", System.currentTimeMillis())
+                val items = JSONArray()
+                for (c in allConf) {
+                    val it = JSONObject()
+                    it.put("id", "ci_" + java.util.UUID.randomUUID().toString().take(8))
+                    it.put("type", c.optString("type", ""))
+                    it.put("key", c.optString("key", ""))
+                    it.put("reason", c.optString("reason", ""))
+                    it.put("local", c.opt("local"))
+                    it.put("remote", c.opt("remote"))
+                    it.put("resolved", JSONObject.NULL)
+                    items.put(it)
+                }
+                entry.put("items", items)
+                val newList = JSONArray()
+                newList.put(entry)
+                val keep = minOf(existing.length(), 9)
+                for (i in 0 until keep) newList.put(existing.get(i))
+                writeConflicts(newList)
+            }
+            result.put("ok", true)
+            result.put("mode", "merge")
+            val stats = JSONObject()
+            stats.put("bookmarks", mergedBm.length())
+            stats.put("history", mergedHist.length())
+            result.put("stats", stats)
+            val confSummary = JSONArray()
+            for (c in allConf) {
+                val s = JSONObject()
+                s.put("type", c.optString("type", ""))
+                s.put("key", c.optString("key", ""))
+                s.put("reason", c.optString("reason", ""))
+                confSummary.put(s)
+            }
+            result.put("conflicts", confSummary)
+            return result
+        } catch (e: Exception) {
+            result.put("ok", false)
+            result.put("error", e.message ?: "导入失败")
+            return result
+        }
+    }
+
+    private fun readConflicts(): JSONArray {
+        val s = prefs.getString("conflicts", "[]") ?: "[]"
+        return try { JSONArray(s) } catch (e: Exception) { JSONArray() }
+    }
+
+    private fun writeConflicts(arr: JSONArray) {
+        prefs.edit().putString("conflicts", arr.toString()).apply()
     }
 
     private fun readSettings(): JSONObject {
@@ -1437,6 +1662,131 @@ class MainActivity : Activity() {
             } catch (e: Exception) {
                 return readWebdav().toString()
             }
+        }
+
+        @JavascriptInterface
+        fun syncImportFile(): String {
+            return try {
+                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "application/json"
+                }
+                startActivityForResult(intent, importFilePickerReq)
+                val r = JSONObject()
+                r.put("ok", true)
+                r.put("pending", true)
+                r.toString()
+            } catch (e: Exception) {
+                val r = JSONObject()
+                r.put("ok", false)
+                r.put("error", e.message ?: "无法打开文件选择器")
+                r.toString()
+            }
+        }
+
+        @JavascriptInterface
+        fun syncImportClip(): String {
+            return try {
+                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                val clip = cm.primaryClip
+                if (clip == null || clip.itemCount == 0) {
+                    val r = JSONObject()
+                    r.put("ok", false)
+                    r.put("error", "剪贴板为空")
+                    return r.toString()
+                }
+                val text = clip.getItemAt(0).coerceToText(this@MainActivity).toString()
+                if (text.isBlank()) {
+                    val r = JSONObject()
+                    r.put("ok", false)
+                    r.put("error", "剪贴板为空")
+                    return r.toString()
+                }
+                val payload = JSONObject(text)
+                val r = JSONObject()
+                r.put("ok", true)
+                r.put("payload", payload)
+                r.toString()
+            } catch (e: Exception) {
+                val r = JSONObject()
+                r.put("ok", false)
+                r.put("error", "解析失败：" + (e.message ?: "未知"))
+                r.toString()
+            }
+        }
+
+        @JavascriptInterface
+        fun syncApplyImport(payloadJson: String?, mode: String?, source: String?): String {
+            if (payloadJson.isNullOrBlank()) return "{\"ok\":false,\"error\":\"空数据\"}"
+            return try {
+                val payload = JSONObject(payloadJson)
+                applySyncPayload(payload, mode ?: "merge", source ?: "manual").toString()
+            } catch (e: Exception) {
+                val r = JSONObject()
+                r.put("ok", false)
+                r.put("error", e.message ?: "导入失败")
+                r.toString()
+            }
+        }
+
+        @JavascriptInterface
+        fun syncGetConflicts(): String = readConflicts().toString()
+
+        @JavascriptInterface
+        fun syncClearConflicts(): String {
+            writeConflicts(JSONArray())
+            return "[]"
+        }
+
+        @JavascriptInterface
+        fun syncResolveConflictItem(conflictId: String?, itemId: String?, choice: String?): String {
+            val list = readConflicts()
+            var entry: JSONObject? = null
+            for (i in 0 until list.length()) {
+                val o = list.optJSONObject(i) ?: continue
+                if (o.optString("id", "") == conflictId) { entry = o; break }
+            }
+            if (entry == null) return list.toString()
+            val items = entry.optJSONArray("items") ?: return list.toString()
+            var target: JSONObject? = null
+            for (i in 0 until items.length()) {
+                val o = items.optJSONObject(i) ?: continue
+                if (o.optString("id", "") == itemId) { target = o; break }
+            }
+            if (target == null) return list.toString()
+            val ch = if (choice == "remote") "remote" else if (choice == "local") "local" else ""
+            target.put("resolved", if (ch.isEmpty()) JSONObject.NULL else ch)
+            if (ch == "remote") {
+                val t = target.optString("type", "")
+                val remote = target.opt("remote")
+                if (t == "bookmark" && remote is JSONObject) {
+                    val bms = readBookmarks()
+                    val url = target.optString("key", "")
+                    var replaced = false
+                    for (i in 0 until bms.length()) {
+                        val b = bms.optJSONObject(i) ?: continue
+                        if (b.optString("type", "") == "bookmark" && b.optString("url", "") == url) {
+                            bms.put(i, remote); replaced = true; break
+                        }
+                    }
+                    if (!replaced) bms.put(remote)
+                    writeBookmarks(bms)
+                } else if (t == "history" && remote is JSONObject) {
+                    val hist = readHistory()
+                    val key = target.optString("key", "")
+                    for (i in 0 until hist.length()) {
+                        val h = hist.optJSONObject(i) ?: continue
+                        val k = h.optString("url", "") + "|" + h.optLong("visitedAt", 0)
+                        if (k == key) { hist.put(i, remote); break }
+                    }
+                    writeHistory(hist)
+                } else if (t == "settings" && remote is JSONObject) {
+                    writeSettings(remote)
+                    applySavedTtsRate()
+                }
+            }
+            writeConflicts(list)
+            return list.toString()
         }
 
         @JavascriptInterface
