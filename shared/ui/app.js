@@ -712,7 +712,7 @@
     openPanel('folder-edit', folderEditState.returnTo);
   }
 
-  function renderFolderEdit() {
+  function renderFolderEdit(overrideParent) {
     const isCreate = folderEditState.mode === 'create';
     const f = folderEditState.folder;
     if (!isCreate && !f) return;
@@ -724,7 +724,8 @@
         setFolderParentValue(folderEditState.defaultParent);
       } else {
         folderParentOptions = buildFolderOptionsExcluding(list, f.id);
-        setFolderParentValue(f.parentId || '');
+        const curParent = (overrideParent !== undefined && overrideParent !== null) ? overrideParent : (f.parentId || '');
+        setFolderParentValue(curParent);
       }
     }).catch(() => {});
     if (folderBtnDelete) folderBtnDelete.style.display = isCreate ? 'none' : '';
@@ -894,7 +895,7 @@
     openPanel('bookmark-edit', 'bookmark');
   }
 
-  function renderBookmarkEdit() {
+  function renderBookmarkEdit(overrideParent) {
     const isEdit = bmEditState.mode === 'edit';
     if (bmEditTitle) bmEditTitle.textContent = isEdit ? '编辑书签' : '添加书签';
     const active = lastTabs.find(t => t.active);
@@ -903,7 +904,7 @@
     if (bmEditName) bmEditName.value = isEdit ? (bmEditState.bookmark.title || '') : (curTitle || curUrl || '');
     shell.getBookmarksTree().then((list) => {
       bmParentOptions = buildFolderOptions(list);
-      const curParent = isEdit ? (bmEditState.bookmark.parentId || '') : '';
+      const curParent = (overrideParent !== undefined && overrideParent !== null) ? overrideParent : (isEdit ? (bmEditState.bookmark.parentId || '') : '');
       setBmParentValue(curParent);
     }).catch(() => {});
     if (bmBtnSecondary) bmBtnSecondary.textContent = isEdit ? '移除' : '取消';
