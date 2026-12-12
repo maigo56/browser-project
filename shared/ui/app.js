@@ -38,7 +38,14 @@
     getWebdav: () => Promise.resolve({ url: '', username: '', password: '', remoteDir: 'portablebrowser/', autoSync: false }),
     setWebdav: (cfg) => Promise.resolve(cfg || {}),
     exportSyncFile: () => Promise.resolve({ ok: false, error: '当前平台不支持' }),
-    exportSyncClip: () => Promise.resolve({ ok: false, error: '当前平台不支持' })
+    exportSyncClip: () => Promise.resolve({ ok: false, error: '当前平台不支持' }),
+    importSyncFile: () => Promise.resolve({ ok: false, error: '当前平台不支持' }),
+    importSyncClip: () => Promise.resolve({ ok: false, error: '当前平台不支持' }),
+    applySyncImport: () => Promise.resolve({ ok: false, error: '当前平台不支持' }),
+    getConflicts: () => Promise.resolve([]),
+    clearConflicts: () => Promise.resolve([]),
+    resolveConflictItem: () => Promise.resolve([]),
+    openDevTools: () => Promise.resolve({ ok: false, error: '当前平台不支持' })
   };
   function buildAndroidShell(bridge) {
     const listeners = { navState: [], progress: [], downloadDone: [], downloadBlocked: [], ttsState: [], ttsBlockState: [], ttsVoices: [], tabsUpdated: [] };
@@ -52,6 +59,17 @@
 
     window.__androidTabsUpdated = function (json) {
       try { emit('tabsUpdated', parseTabs(json)); } catch (e) {}
+    };
+
+    window.__androidSyncImportResult = function (json) {
+      try {
+        const r = JSON.parse(json);
+        if (window.__androidSyncImportPending) {
+          const fn = window.__androidSyncImportPending;
+          window.__androidSyncImportPending = null;
+          fn(r);
+        }
+      } catch (e) {}
     };
 
     window.__androidNavState = function (canBack, canFwd) {
@@ -154,6 +172,37 @@
           const s = bridge.syncExportClip();
           return Promise.resolve(JSON.parse(s) || { ok: false, error: '解析失败' });
         } catch (e) { return Promise.resolve({ ok: false, error: e.message || '复制失败' }); }
+      },
+      importSyncFile: () => {
+        try {
+          const s = bridge.syncImportFile();
+          const r = JSON.parse(s);
+          if (r.ok && r.pending) {
+            return new Promise((resolve) => {
+              window.__androidSyncImportPending = resolve;
+            });
+          }
+          return Promise.resolve(r || { ok: false, error: '解析失败' });
+        } catch (e) { return Promise.resolve({ ok: false, error: e.message || '导入失败' }); }
+      },
+      importSyncClip: () => {
+        try {
+          return Promise.resolve(JSON.parse(bridge.syncImportClip()));
+        } catch (e) { return Promise.resolve({ ok: false, error: e.message || '读取失败' }); }
+      },
+      applySyncImport: (payload, mode, source) => {
+        try {
+          return Promise.resolve(JSON.parse(bridge.syncApplyImport(JSON.stringify(payload || {}), mode || 'merge', source || 'manual')));
+        } catch (e) { return Promise.resolve({ ok: false, error: e.message || '应用失败' }); }
+      },
+      getConflicts: () => {
+        try { return Promise.resolve(parseTabs(bridge.syncGetConflicts())); } catch (e) { return Promise.resolve([]); }
+      },
+      clearConflicts: () => {
+        try { return Promise.resolve(parseTabs(bridge.syncClearConflicts())); } catch (e) { return Promise.resolve([]); }
+      },
+      resolveConflictItem: (conflictId, itemId, choice) => {
+        try { return Promise.resolve(parseTabs(bridge.syncResolveConflictItem(conflictId, itemId, choice))); } catch (e) { return Promise.resolve([]); }
       },
       goBack: () => { bridge.goBack(); return Promise.resolve(); },
       goForward: () => { bridge.goForward(); return Promise.resolve(); },
