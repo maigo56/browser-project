@@ -33,6 +33,8 @@ contextBridge.exposeInMainWorld('browserShell', {
   getDevices: () => ipcRenderer.invoke('sync:get-devices'),
   getWebdav: () => ipcRenderer.invoke('sync:get-webdav'),
   setWebdav: (cfg) => ipcRenderer.invoke('sync:set-webdav', cfg),
+  exportSyncFile: () => ipcRenderer.invoke('sync:export-file'),
+  exportSyncClip: () => ipcRenderer.invoke('sync:export-clip'),
 
   // ── 导航控制 ──
   goBack: () => ipcRenderer.invoke('tab:go-back'),
