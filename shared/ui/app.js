@@ -31,7 +31,12 @@
     getHistory: () => Promise.resolve([]),
     deleteHistoryEntry: () => Promise.resolve([]),
     deleteHistoryBefore: () => Promise.resolve([]),
-    getHistorySize: () => Promise.resolve(0)
+    getHistorySize: () => Promise.resolve(0),
+    getDevice: () => Promise.resolve({ deviceId: '', deviceName: '' }),
+    setDeviceName: (name) => Promise.resolve({ deviceId: '', deviceName: name || '' }),
+    getDevices: () => Promise.resolve([]),
+    getWebdav: () => Promise.resolve({ url: '', username: '', password: '', remoteDir: 'portablebrowser/', autoSync: false }),
+    setWebdav: (cfg) => Promise.resolve(cfg || {})
   };
   function buildAndroidShell(bridge) {
     const listeners = { navState: [], progress: [], downloadDone: [], downloadBlocked: [], ttsState: [], ttsBlockState: [], ttsVoices: [], tabsUpdated: [] };
@@ -131,6 +136,11 @@
       deleteHistoryEntry: (id) => { try { return Promise.resolve(parseTabs(bridge.deleteHistoryEntry(id))); } catch (e) { return Promise.resolve([]); } },
       deleteHistoryBefore: (ts) => { try { return Promise.resolve(parseTabs(bridge.deleteHistoryBefore(ts))); } catch (e) { return Promise.resolve([]); } },
       getHistorySize: () => { try { return Promise.resolve(Number(bridge.getHistorySize()) || 0); } catch (e) { return Promise.resolve(0); } },
+      getDevice: () => { try { return Promise.resolve(JSON.parse(bridge.syncGetDevice()) || {}); } catch (e) { return Promise.resolve({ deviceId: '', deviceName: '' }); } },
+      setDeviceName: (name) => { try { return Promise.resolve(JSON.parse(bridge.syncSetDeviceName(name || '')) || {}); } catch (e) { return Promise.resolve({ deviceId: '', deviceName: name || '' }); } },
+      getDevices: () => { try { return Promise.resolve(parseTabs(bridge.syncGetDevices())); } catch (e) { return Promise.resolve([]); } },
+      getWebdav: () => { try { return Promise.resolve(JSON.parse(bridge.syncGetWebdav()) || { url: '', username: '', password: '', remoteDir: 'portablebrowser/', autoSync: false }); } catch (e) { return Promise.resolve({ url: '', username: '', password: '', remoteDir: 'portablebrowser/', autoSync: false }); } },
+      setWebdav: (cfg) => { try { return Promise.resolve(JSON.parse(bridge.syncSetWebdav(JSON.stringify(cfg || {}))) || {}); } catch (e) { return Promise.resolve(cfg || {}); } },
       goBack: () => { bridge.goBack(); return Promise.resolve(); },
       goForward: () => { bridge.goForward(); return Promise.resolve(); },
       reload: () => { bridge.reload(); return Promise.resolve(); },
