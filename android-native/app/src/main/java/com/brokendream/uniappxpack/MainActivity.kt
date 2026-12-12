@@ -762,6 +762,57 @@ class MainActivity : Activity() {
         } catch (e: Exception) {}
     }
 
+    private fun collectSyncPayload(): JSONObject {
+        val d = readDeviceInfo()
+        val obj = JSONObject()
+        obj.put("version", 1)
+        obj.put("deviceId", d.optString("deviceId", ""))
+        obj.put("deviceName", d.optString("deviceName", ""))
+        obj.put("updatedAt", System.currentTimeMillis())
+        val data = JSONObject()
+        data.put("bookmarks", readBookmarks())
+        data.put("history", readHistory())
+        data.put("settings", readSettings())
+        obj.put("data", data)
+        return obj
+    }
+
+    private fun buildSyncFileName(): String {
+        val d = readDeviceInfo()
+        val name = d.optString("deviceName", "device").replace(Regex("[^a-zA-Z0-9\\u4e00-\\u9fa5_-]"), "_")
+        val ts = java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(java.util.Date())
+        return "portablebrowser-$name-$ts.json"
+    }
+
+    private fun exportSyncFileToDownloads(json: String): Pair<Boolean, String> {
+        val fileName = buildSyncFileName()
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val resolver = contentResolver
+                val values = android.content.ContentValues().apply {
+                    put(android.provider.MediaStore.Downloads.DISPLAY_NAME, fileName)
+                    put(android.provider.MediaStore.Downloads.MIME_TYPE, "application/json")
+                    put(android.provider.MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                }
+                val uri = resolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                if (uri == null) return Pair(false, "无法创建文件")
+                resolver.openOutputStream(uri)?.use { os -> os.write(json.toByteArray(Charsets.UTF_8)) }
+                Pair(true, "Downloads/$fileName")
+            } else {
+                val granted = checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                if (!granted) return Pair(false, "需要存储权限，请升级到 Android 10 或使用剪贴板导出")
+                val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+                if (!dir.exists()) dir.mkdirs()
+                val file = java.io.File(dir, fileName)
+                file.writeText(json, Charsets.UTF_8)
+                Pair(true, "Downloads/$fileName")
+            }
+        } catch (e: Exception) {
+            Log.e("BrowserBridge", "exportSyncFile failed", e)
+            Pair(false, e.message ?: "导出失败")
+        }
+    }
+
     private fun readSettings(): JSONObject {
         val s = prefs.getString("settings", "{}") ?: "{}"
         return try { JSONObject(s) } catch (e: Exception) { JSONObject() }
@@ -1385,6 +1436,41 @@ class MainActivity : Activity() {
                 return next.toString()
             } catch (e: Exception) {
                 return readWebdav().toString()
+            }
+        }
+
+        @JavascriptInterface
+        fun syncExportFile(): String {
+            return try {
+                val json = collectSyncPayload().toString(2)
+                val (ok, msg) = exportSyncFileToDownloads(json)
+                val result = JSONObject()
+                result.put("ok", ok)
+                if (ok) result.put("path", msg) else result.put("error", msg)
+                result.toString()
+            } catch (e: Exception) {
+                val result = JSONObject()
+                result.put("ok", false)
+                result.put("error", e.message ?: "导出失败")
+                result.toString()
+            }
+        }
+
+        @JavascriptInterface
+        fun syncExportClip(): String {
+            return try {
+                val json = collectSyncPayload().toString(2)
+                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                val clip = android.content.ClipData.newPlainText("PortableBrowser Sync", json)
+                cm.setPrimaryClip(clip)
+                val result = JSONObject()
+                result.put("ok", true)
+                result.toString()
+            } catch (e: Exception) {
+                val result = JSONObject()
+                result.put("ok", false)
+                result.put("error", e.message ?: "复制失败")
+                result.toString()
             }
         }
     }
