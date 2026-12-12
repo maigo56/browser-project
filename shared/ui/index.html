@@ -144,6 +144,25 @@
   #bm-batch-move-dropdown { position: fixed; background: #fff; border: 1px solid #d5d8dc; border-radius: 6px; box-shadow: 0 4px 12px rgba(0,0,0,0.18); max-height: 220px; overflow-y: auto; z-index: 99999; }
   #bm-batch-move-dropdown.hidden { display: none; }
 
+  /* 冲突管理 */
+  .conflict-entry { padding: 10px 16px; border-bottom: 1px solid #f0f0f0; }
+  .conflict-entry-header { font-size: 12px; color: #666; margin-bottom: 6px; display: flex; justify-content: space-between; align-items: center; }
+  .conflict-entry-header .conflict-source { color: #4a90e2; font-weight: 500; }
+  .conflict-item { padding: 8px 10px; background: #f8f9fa; border-radius: 4px; margin-bottom: 6px; font-size: 12px; }
+  .conflict-item.resolved { background: #e8f5e9; opacity: 0.75; }
+  .conflict-item .conflict-reason { color: #d33; font-size: 11px; margin-bottom: 4px; }
+  .conflict-item .conflict-key { font-family: monospace; font-size: 11px; color: #555; word-break: break-all; margin-bottom: 6px; }
+  .conflict-item .conflict-compare { display: flex; gap: 6px; margin-bottom: 6px; }
+  .conflict-item .conflict-side { flex: 1; min-width: 0; padding: 6px 8px; border-radius: 4px; background: #fff; border: 1px solid #eee; font-size: 11px; word-break: break-all; }
+  .conflict-item .conflict-side .side-label { font-size: 10px; color: #999; margin-bottom: 2px; }
+  .conflict-item .conflict-actions { display: flex; gap: 6px; }
+  .conflict-item .conflict-actions button { padding: 4px 10px; font-size: 11px; border-radius: 4px; border: 1px solid #d5d8dc; background: #fff; cursor: pointer; flex: 1; }
+  .conflict-item .conflict-actions button.chosen { background: #4a90e2; color: #fff; border-color: #4a90e2; }
+  .conflict-empty { padding: 32px 16px; text-align: center; color: #999; font-size: 13px; }
+  .conflict-toolbar { padding: 8px 16px; background: #f8f9fa; border-bottom: 1px solid #eee; display: flex; gap: 8px; align-items: center; font-size: 12px; color: #666; }
+  .conflict-toolbar button { padding: 4px 10px; font-size: 12px; border-radius: 4px; border: 1px solid #d5d8dc; background: #fff; color: #333; cursor: pointer; }
+  .conflict-toolbar button.danger { color: #d33; border-color: #f0b0b0; }
+
   /* 数据同步/备份 */
   #sync-panel .sync-section { padding: 10px 16px; border-bottom: 1px solid #f0f0f0; }
   #sync-panel .sync-section:last-child { border-bottom: none; }
@@ -481,8 +500,40 @@
           </div>
           <div class="sync-hint">导出包含书签、历史、设置；不含标签页。导入时可选择覆盖或合并。</div>
           <input type="file" id="sync-import-file-input" accept=".json,application/json" style="display:none;" />
+          <div class="sync-actions" style="margin-top:8px;">
+            <button id="sync-open-conflicts">查看冲突（<span id="sync-conflicts-count">0</span>）</button>
+          </div>
         </div>
       </div>
+    </div>
+
+    <div id="import-mode-panel" class="panel hidden">
+      <div class="panel-header">
+        <span>选择导入方式</span>
+        <span class="panel-close" data-close="import-mode">✕</span>
+      </div>
+      <div class="panel-body" style="padding:16px;">
+        <p style="font-size:12px;color:#666;margin:0 0 14px;line-height:1.7;">
+          <b>合并</b>：保留本地数据，追加导入数据中独有的条目；同一书签 URL 或历史记录键值有差异的进入冲突管理。<br>
+          <b>覆盖</b>：用导入的数据完全替换本地的书签、历史、设置，原有数据丢失。
+        </p>
+        <div style="display:flex;gap:8px;justify-content:flex-end;">
+          <button id="import-mode-merge" style="padding:8px 20px;font-size:13px;border-radius:6px;background:#f5f6f7;color:#333;border:1px solid #d5d8dc;cursor:pointer;">合并</button>
+          <button id="import-mode-overwrite" style="padding:8px 20px;font-size:13px;border-radius:6px;background:#4a90e2;color:#fff;border:1px solid #4a90e2;cursor:pointer;">覆盖</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="conflicts-panel" class="panel hidden">
+      <div class="panel-header">
+        <span>冲突管理</span>
+        <span class="panel-close" data-close="conflicts">✕</span>
+      </div>
+      <div class="conflict-toolbar">
+        <span id="conflicts-summary" style="flex:1;">无未处理冲突</span>
+        <button id="conflicts-clear" class="danger">清空全部</button>
+      </div>
+      <div id="conflicts-list" class="panel-body" style="padding:0;"></div>
     </div>
 
     <div id="prompt-panel" class="panel hidden">
