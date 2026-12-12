@@ -1394,6 +1394,19 @@ ipcMain.on('download:blocked', (event, info) => {
     sendToUi('download:blocked', info || {});
   }
 });
+ipcMain.handle('devtools:open', () => {
+  const tab = tabs.find(t => t.id === activeTabId);
+  if (!tab) {
+    if (uiView) { try { uiView.webContents.openDevTools({ mode: 'detach' }); } catch (e) {} }
+    return { ok: false, error: '没有打开的标签页' };
+  }
+  try {
+    tab.view.webContents.openDevTools({ mode: 'detach' });
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: e.message || String(e) };
+  }
+});
 ipcMain.handle('download:open-folder', () => {
   const { shell } = require('electron');
   try { shell.openPath(downloadsDir); } catch (e) {}
