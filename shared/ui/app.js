@@ -143,8 +143,18 @@
       getDevices: () => { try { return Promise.resolve(parseTabs(bridge.syncGetDevices())); } catch (e) { return Promise.resolve([]); } },
       getWebdav: () => { try { return Promise.resolve(JSON.parse(bridge.syncGetWebdav()) || { url: '', username: '', password: '', remoteDir: 'portablebrowser/', autoSync: false }); } catch (e) { return Promise.resolve({ url: '', username: '', password: '', remoteDir: 'portablebrowser/', autoSync: false }); } },
       setWebdav: (cfg) => { try { return Promise.resolve(JSON.parse(bridge.syncSetWebdav(JSON.stringify(cfg || {}))) || {}); } catch (e) { return Promise.resolve(cfg || {}); } },
-      exportSyncFile: () => Promise.resolve({ ok: false, error: '当前平台暂不支持导出到文件' }),
-      exportSyncClip: () => Promise.resolve({ ok: false, error: '当前平台暂不支持复制到剪贴板' }),
+      exportSyncFile: () => {
+        try {
+          const s = bridge.syncExportFile();
+          return Promise.resolve(JSON.parse(s) || { ok: false, error: '解析失败' });
+        } catch (e) { return Promise.resolve({ ok: false, error: e.message || '导出失败' }); }
+      },
+      exportSyncClip: () => {
+        try {
+          const s = bridge.syncExportClip();
+          return Promise.resolve(JSON.parse(s) || { ok: false, error: '解析失败' });
+        } catch (e) { return Promise.resolve({ ok: false, error: e.message || '复制失败' }); }
+      },
       goBack: () => { bridge.goBack(); return Promise.resolve(); },
       goForward: () => { bridge.goForward(); return Promise.resolve(); },
       reload: () => { bridge.reload(); return Promise.resolve(); },
