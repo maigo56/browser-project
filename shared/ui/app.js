@@ -37,8 +37,8 @@
     getDevices: () => Promise.resolve([]),
     getWebdav: () => Promise.resolve({ url: '', username: '', password: '', remoteDir: 'portablebrowser/', autoSync: false }),
     setWebdav: (cfg) => Promise.resolve(cfg || {}),
-    exportSyncFile: () => Promise.resolve({ ok: false }),
-    exportSyncClip: () => Promise.resolve({ ok: false })
+    exportSyncFile: () => Promise.resolve({ ok: false, error: '当前平台不支持' }),
+    exportSyncClip: () => Promise.resolve({ ok: false, error: '当前平台不支持' })
   };
   function buildAndroidShell(bridge) {
     const listeners = { navState: [], progress: [], downloadDone: [], downloadBlocked: [], ttsState: [], ttsBlockState: [], ttsVoices: [], tabsUpdated: [] };
@@ -143,6 +143,8 @@
       getDevices: () => { try { return Promise.resolve(parseTabs(bridge.syncGetDevices())); } catch (e) { return Promise.resolve([]); } },
       getWebdav: () => { try { return Promise.resolve(JSON.parse(bridge.syncGetWebdav()) || { url: '', username: '', password: '', remoteDir: 'portablebrowser/', autoSync: false }); } catch (e) { return Promise.resolve({ url: '', username: '', password: '', remoteDir: 'portablebrowser/', autoSync: false }); } },
       setWebdav: (cfg) => { try { return Promise.resolve(JSON.parse(bridge.syncSetWebdav(JSON.stringify(cfg || {}))) || {}); } catch (e) { return Promise.resolve(cfg || {}); } },
+      exportSyncFile: () => Promise.resolve({ ok: false, error: '当前平台暂不支持导出到文件' }),
+      exportSyncClip: () => Promise.resolve({ ok: false, error: '当前平台暂不支持复制到剪贴板' }),
       goBack: () => { bridge.goBack(); return Promise.resolve(); },
       goForward: () => { bridge.goForward(); return Promise.resolve(); },
       reload: () => { bridge.reload(); return Promise.resolve(); },
