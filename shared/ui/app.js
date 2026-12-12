@@ -318,6 +318,7 @@
   let panelReturnTo = null;
   let panelReturnToStack = [];
   let folderEditSnapshot = null;
+  let pendingParentOverride = null;
   let ttsState = 'idle';
   let ttsIndex = 0;
   let ttsTotal = 0;
@@ -562,14 +563,16 @@
       if (bookmarkEditPanel) bookmarkEditPanel.classList.toggle('hidden', prev !== 'bookmark-edit');
       if (folderEditPanel) folderEditPanel.classList.toggle('hidden', prev !== 'folder-edit');
       if (prev === 'bookmark') renderBookmarks();
+      const _ov = pendingParentOverride;
+      pendingParentOverride = null;
       if (prev === 'folder-edit') {
         if (folderEditSnapshot) {
           folderEditState = folderEditSnapshot;
           folderEditSnapshot = null;
         }
-        renderFolderEdit();
+        renderFolderEdit(_ov);
       }
-      if (prev === 'bookmark-edit') renderBookmarkEdit();
+      if (prev === 'bookmark-edit') renderBookmarkEdit(_ov);
       syncUiHeight();
       return;
     }
@@ -760,19 +763,10 @@
       const newName = (folderEditName && folderEditName.value.trim()) || '新建文件夹';
       const newParent = folderParentValue || '';
       if (isCreate) {
-        const prev = folderEditState.returnTo;
         const newList = await shell.createFolder(newName, newParent).catch(() => []);
         const newFolder = (newList || []).find(x => x.type === 'folder' && x.name === newName && (x.parentId || '') === newParent);
-        const newId = newFolder ? newFolder.id : newParent;
-        if (prev === 'bookmark-edit') {
-          bmParentOptions = buildFolderOptions(newList || []);
-        } else if (prev === 'folder-edit') {
-          const excludeId = folderEditState.folder ? folderEditState.folder.id : null;
-          folderParentOptions = buildFolderOptionsExcluding(newList || [], excludeId);
-        }
+        pendingParentOverride = newFolder ? newFolder.id : newParent;
         closePanel();
-        if (prev === 'bookmark-edit') setBmParentValue(newId);
-        else if (prev === 'folder-edit') setFolderParentValue(newId);
         return;
       }
       const f = folderEditState.folder;
