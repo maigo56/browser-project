@@ -610,12 +610,23 @@
       }
     }
     const opts = [{ id: '', label: '根目录' }];
-    (list || []).filter(x => x.type === 'folder' && !excluded.has(x.id)).forEach(f => {
-      const path = buildFolderPath(list, f.id);
-      const depth = Math.max(0, path.length - 1);
-      const indent = '　'.repeat(depth);
-      opts.push({ id: f.id, label: indent + (f.name || '文件夹') });
-    });
+    const byParent = new Map();
+    for (const x of (list || [])) {
+      if (x.type !== 'folder') continue;
+      if (excluded.has(x.id)) continue;
+      const p = x.parentId || '';
+      if (!byParent.has(p)) byParent.set(p, []);
+      byParent.get(p).push(x);
+    }
+    function walk(parentId, depth) {
+      const children = byParent.get(parentId) || [];
+      for (const f of children) {
+        const indent = '　'.repeat(depth);
+        opts.push({ id: f.id, label: indent + (f.name || '文件夹') });
+        walk(f.id, depth + 1);
+      }
+    }
+    walk('', 0);
     return opts;
   }
 
@@ -857,13 +868,22 @@
 
   function buildFolderOptions(list) {
     const opts = [{ id: '', label: '根目录' }];
-    const folders = (list || []).filter(x => x.type === 'folder');
-    folders.forEach(f => {
-      const path = buildFolderPath(list, f.id);
-      const depth = Math.max(0, path.length - 1);
-      const indent = '　'.repeat(depth);
-      opts.push({ id: f.id, label: indent + (f.name || '文件夹') });
-    });
+    const byParent = new Map();
+    for (const x of (list || [])) {
+      if (x.type !== 'folder') continue;
+      const p = x.parentId || '';
+      if (!byParent.has(p)) byParent.set(p, []);
+      byParent.get(p).push(x);
+    }
+    function walk(parentId, depth) {
+      const children = byParent.get(parentId) || [];
+      for (const f of children) {
+        const indent = '　'.repeat(depth);
+        opts.push({ id: f.id, label: indent + (f.name || '文件夹') });
+        walk(f.id, depth + 1);
+      }
+    }
+    walk('', 0);
     return opts;
   }
 
