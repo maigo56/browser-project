@@ -42,6 +42,9 @@ contextBridge.exposeInMainWorld('browserShell', {
   clearConflicts: () => ipcRenderer.invoke('sync:clear-conflicts'),
   resolveConflictItem: (conflictId, itemId, choice) => ipcRenderer.invoke('sync:resolve-conflict-item', conflictId, itemId, choice),
 
+  // 开发者工具
+  openDevTools: () => ipcRenderer.invoke('devtools:open'),
+
   // ── 导航控制 ──
   goBack: () => ipcRenderer.invoke('tab:go-back'),
   goForward: () => ipcRenderer.invoke('tab:go-forward'),
