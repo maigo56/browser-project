@@ -882,11 +882,11 @@
     return opts;
   }
 
-  function openBookmarkEdit(mode, bookmark) {
+  function openBookmarkEdit(mode, bookmark, returnTo) {
     bmEditState.mode = mode;
     bmEditState.bookmark = bookmark || null;
     bmEditState.tags = bookmark && Array.isArray(bookmark.tags) ? bookmark.tags.slice() : [];
-    openPanel('bookmark-edit', 'bookmark');
+    openPanel('bookmark-edit', returnTo === undefined ? 'bookmark' : returnTo);
   }
 
   function renderBookmarkEdit(overrideParent) {
@@ -1845,8 +1845,8 @@
       return;
     }
     const existing = await shell.findBookmarkByUrl(active.url).catch(() => null);
-    if (existing) openBookmarkEdit('edit', existing);
-    else openBookmarkEdit('add', null);
+    if (existing) openBookmarkEdit('edit', existing, null);
+    else openBookmarkEdit('add', null, null);
   });
 
   const menuPopup = document.getElementById('menu-popup');
