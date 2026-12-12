@@ -300,6 +300,25 @@
   let folderEditState = { mode: 'edit', folder: null, defaultParent: '', returnTo: 'bookmark' };
   let folderParentOptions = [];
   let folderParentValue = '';
+  const syncPanel = $('sync-panel');
+  const syncDeviceNameInput = $('sync-device-name');
+  const syncDeviceIdEl = $('sync-device-id');
+  const syncDeviceSaveBtn = $('sync-device-save');
+  const syncWebdavUrl = $('sync-webdav-url');
+  const syncWebdavUser = $('sync-webdav-user');
+  const syncWebdavPass = $('sync-webdav-pass');
+  const syncWebdavDir = $('sync-webdav-dir');
+  const syncWebdavAuto = $('sync-webdav-auto');
+  const syncWebdavStatus = $('sync-webdav-status');
+  const syncWebdavSaveBtn = $('sync-webdav-save');
+  const syncWebdavTestBtn = $('sync-webdav-test');
+  const syncWebdavPullBtn = $('sync-webdav-pull');
+  const syncRemoteList = $('sync-remote-list');
+  const syncExportFileBtn = $('sync-export-file');
+  const syncExportClipBtn = $('sync-export-clip');
+  const syncImportFileBtn = $('sync-import-file');
+  const syncImportClipBtn = $('sync-import-clip');
+  const syncImportFileInput = $('sync-import-file-input');
   const bookmarkEditPanel = $('bookmark-edit-panel');
   const bmEditTitle = $('bm-edit-title');
   const bmEditName = $('bm-edit-name');
@@ -535,6 +554,7 @@
     bookmarkEditPanel.classList.toggle('hidden', name !== 'bookmark-edit');
     folderEditPanel.classList.toggle('hidden', name !== 'folder-edit');
     promptPanel.classList.toggle('hidden', name !== 'prompt');
+    if (syncPanel) syncPanel.classList.toggle('hidden', name !== 'sync');
     syncUiHeight();
     if (name === 'bookmark') {
       if (bmManageMode) toggleBmManageMode(false);
@@ -545,6 +565,7 @@
     if (name === 'history') renderHistory();
     if (name === 'bookmark-edit') renderBookmarkEdit();
     if (name === 'folder-edit') renderFolderEdit();
+    if (name === 'sync') renderSyncPanel();
   }
 
   async function closePanel() {
@@ -572,6 +593,7 @@
       if (closedTabsPanel) closedTabsPanel.classList.toggle('hidden', prev !== 'closed-tabs');
       if (bookmarkEditPanel) bookmarkEditPanel.classList.toggle('hidden', prev !== 'bookmark-edit');
       if (folderEditPanel) folderEditPanel.classList.toggle('hidden', prev !== 'folder-edit');
+      if (syncPanel) syncPanel.classList.toggle('hidden', prev !== 'sync');
       if (prev === 'bookmark') renderBookmarks();
       const _ov = pendingParentOverride;
       pendingParentOverride = null;
@@ -602,6 +624,7 @@
     if (folderParentDropdown) folderParentDropdown.classList.add('hidden');
     if (folderParentTrigger) folderParentTrigger.classList.remove('open');
     promptPanel.classList.add('hidden');
+    if (syncPanel) syncPanel.classList.add('hidden');
     promptCallback = null;
     syncUiHeight();
   }
@@ -823,6 +846,54 @@
       updateBookmarkButtonState();
     });
   }
+
+  // ── 数据同步/备份面板 ──
+  async function renderSyncPanel() {
+    try {
+      const device = await shell.getDevice().catch(() => ({}));
+      if (syncDeviceNameInput) syncDeviceNameInput.value = device.deviceName || '';
+      if (syncDeviceIdEl) syncDeviceIdEl.textContent = device.deviceId || '';
+      const webdav = await shell.getWebdav().catch(() => ({}));
+      if (syncWebdavUrl) syncWebdavUrl.value = webdav.url || '';
+      if (syncWebdavUser) syncWebdavUser.value = webdav.username || '';
+      if (syncWebdavPass) syncWebdavPass.value = webdav.password || '';
+      if (syncWebdavDir) syncWebdavDir.value = webdav.remoteDir || 'portablebrowser/';
+      if (syncWebdavAuto) syncWebdavAuto.checked = !!webdav.autoSync;
+      if (syncWebdavStatus) syncWebdavStatus.textContent = '';
+      if (syncRemoteList) { syncRemoteList.classList.add('hidden'); syncRemoteList.innerHTML = ''; }
+    } catch (e) {}
+  }
+
+  if (syncDeviceSaveBtn) {
+    syncDeviceSaveBtn.addEventListener('click', async () => {
+      const name = (syncDeviceNameInput && syncDeviceNameInput.value.trim()) || '';
+      if (!name) { toast('设备名不能为空', 2000); return; }
+      const d = await shell.setDeviceName(name).catch(() => null);
+      if (d && syncDeviceNameInput) syncDeviceNameInput.value = d.deviceName || name;
+      toast('设备名已保存', 1500);
+    });
+  }
+
+  if (syncWebdavSaveBtn) {
+    syncWebdavSaveBtn.addEventListener('click', async () => {
+      const cfg = {
+        url: (syncWebdavUrl && syncWebdavUrl.value.trim()) || '',
+        username: (syncWebdavUser && syncWebdavUser.value.trim()) || '',
+        password: (syncWebdavPass && syncWebdavPass.value) || '',
+        remoteDir: (syncWebdavDir && syncWebdavDir.value.trim()) || 'portablebrowser/',
+        autoSync: !!(syncWebdavAuto && syncWebdavAuto.checked)
+      };
+      await shell.setWebdav(cfg).catch(() => {});
+      toast('配置已保存', 1500);
+    });
+  }
+
+  if (syncWebdavTestBtn) syncWebdavTestBtn.addEventListener('click', () => toast('测试连接将在后续版本实现', 2000));
+  if (syncWebdavPullBtn) syncWebdavPullBtn.addEventListener('click', () => toast('拉取云端设备列表将在后续版本实现', 2000));
+  if (syncExportFileBtn) syncExportFileBtn.addEventListener('click', () => toast('导出到文件将在后续版本实现', 2000));
+  if (syncExportClipBtn) syncExportClipBtn.addEventListener('click', () => toast('复制到剪贴板将在后续版本实现', 2000));
+  if (syncImportFileBtn) syncImportFileBtn.addEventListener('click', () => toast('从文件导入将在后续版本实现', 2000));
+  if (syncImportClipBtn) syncImportClipBtn.addEventListener('click', () => toast('从剪贴板导入将在后续版本实现', 2000));
 
   // ── 通用输入弹窗 ──
   function customPrompt(title, defaultValue, onConfirm, returnTo) {
@@ -1920,7 +1991,9 @@
     const items = [
       { label: '书签', action: 'bookmarks' },
       { label: '历史', action: 'history-submenu', arrow: '▸' },
-      { label: 'TTS 设置', action: 'settings' }
+      { label: 'TTS 设置', action: 'settings' },
+      { label: '数据同步 / 备份', action: 'sync' },
+      { label: '退出', action: 'quit' }
     ];
     items.forEach(it => {
       const el = document.createElement('div');
@@ -1943,6 +2016,8 @@
           closeMenuPopups();
           if (it.action === 'bookmarks') openPanel('bookmark');
           else if (it.action === 'settings') openPanel('settings');
+          else if (it.action === 'sync') openPanel('sync');
+          else if (it.action === 'quit') { try { shell.close(); } catch (e) {} }
         }
       });
       menuPopup.appendChild(el);
