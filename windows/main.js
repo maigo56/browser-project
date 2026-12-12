@@ -102,7 +102,19 @@ function readBookmarks() {
 }
 
 function writeBookmarks(list) {
-  try { fs.writeFileSync(bookmarksPath, JSON.stringify(list, null, 2), 'utf8'); return true; } catch (e) { return false; }
+  try {
+    let prevCount = 0;
+    try { const prev = JSON.parse(fs.readFileSync(bookmarksPath, 'utf8')); if (Array.isArray(prev)) prevCount = prev.length; } catch (e) {}
+    const nextCount = Array.isArray(list) ? list.length : 0;
+    if (prevCount >= 5 && nextCount < prevCount / 2) {
+      try {
+        const ts = new Date().toISOString().replace(/[:.]/g, '-');
+        fs.copyFileSync(bookmarksPath, bookmarksPath + '.suspicious-' + ts);
+      } catch (e) {}
+    }
+    fs.writeFileSync(bookmarksPath, JSON.stringify(list, null, 2), 'utf8');
+    return true;
+  } catch (e) { return false; }
 }
 
 function collectDescendantIds(list, folderId) {
@@ -161,6 +173,7 @@ function updateBookmarkFs(id, patch) {
 }
 
 function removeBookmarkFs(id) {
+  if (typeof id !== 'string' || !id.trim()) return readBookmarks();
   const list = readBookmarks();
   const newList = list.filter(x => x.id !== id);
   writeBookmarks(newList);
@@ -168,6 +181,7 @@ function removeBookmarkFs(id) {
 }
 
 function moveBookmarkFs(id, newParentId, beforeId) {
+  if (typeof id !== 'string' || !id.trim()) return readBookmarks();
   const list = readBookmarks();
   const idx = list.findIndex(x => x.id === id);
   if (idx < 0) return list;
@@ -210,6 +224,7 @@ function renameFolderFs(id, name) {
 }
 
 function deleteFolderFs(id) {
+  if (typeof id !== 'string' || !id.trim()) return readBookmarks();
   const list = readBookmarks();
   const folder = list.find(x => x.id === id && x.type === 'folder');
   if (!folder) return list;
