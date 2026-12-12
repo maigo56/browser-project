@@ -144,6 +144,33 @@
   #bm-batch-move-dropdown { position: fixed; background: #fff; border: 1px solid #d5d8dc; border-radius: 6px; box-shadow: 0 4px 12px rgba(0,0,0,0.18); max-height: 220px; overflow-y: auto; z-index: 99999; }
   #bm-batch-move-dropdown.hidden { display: none; }
 
+  /* 数据同步/备份 */
+  #sync-panel .sync-section { padding: 10px 16px; border-bottom: 1px solid #f0f0f0; }
+  #sync-panel .sync-section:last-child { border-bottom: none; }
+  #sync-panel .sync-section-title { font-size: 12px; font-weight: 600; color: #4a90e2; margin-bottom: 8px; display: flex; align-items: center; justify-content: space-between; }
+  #sync-panel .sync-field { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+  #sync-panel .sync-field:last-child { margin-bottom: 0; }
+  #sync-panel .sync-field label { width: 90px; font-size: 12px; color: #666; flex-shrink: 0; }
+  #sync-panel .sync-field input[type="text"], #sync-panel .sync-field input[type="password"] { flex: 1; min-width: 0; height: 30px; padding: 0 8px; border: 1px solid #d5d8dc; border-radius: 4px; font-size: 13px; background: #fff; outline: none; box-sizing: border-box; }
+  #sync-panel .sync-field input:focus { border-color: #4a90e2; }
+  #sync-panel .sync-switch { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #666; cursor: pointer; user-select: none; }
+  #sync-panel .sync-switch input { margin: 0; }
+  #sync-panel .sync-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  #sync-panel .sync-actions button { padding: 6px 12px; font-size: 12px; border-radius: 4px; border: 1px solid #d5d8dc; background: #fff; color: #333; cursor: pointer; }
+  #sync-panel .sync-actions button:hover { background: #e9ebee; }
+  #sync-panel .sync-actions button.primary { background: #4a90e2; color: #fff; border-color: #4a90e2; }
+  #sync-panel .sync-actions button.primary:hover { background: #3a7ecb; }
+  #sync-panel .sync-actions button.danger { color: #d33; border-color: #f0b0b0; }
+  #sync-panel .sync-actions button.danger:hover { background: #fde8e8; }
+  #sync-panel .sync-actions button:disabled { opacity: 0.5; cursor: default; }
+  #sync-panel .sync-hint { font-size: 11px; color: #999; margin-top: 6px; line-height: 1.5; }
+  #sync-panel .sync-device-name { font-weight: 500; color: #333; font-size: 13px; }
+  #sync-panel .sync-remote-list { max-height: 160px; overflow-y: auto; margin-top: 6px; border: 1px solid #eee; border-radius: 4px; }
+  #sync-panel .sync-remote-item { padding: 8px 10px; font-size: 12px; color: #333; cursor: pointer; border-bottom: 1px solid #f5f5f5; display: flex; justify-content: space-between; align-items: center; }
+  #sync-panel .sync-remote-item:hover { background: #f0f5f9; }
+  #sync-panel .sync-remote-item:last-child { border-bottom: none; }
+  #sync-panel .sync-remote-meta { font-size: 11px; color: #999; }
+
   /* 菜单下拉列表 */
   .popup-menu { position: fixed; min-width: 160px; background: #fff; border: 1px solid #d5d8dc; border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,0.2); z-index: 99998; padding: 4px 0; }
   .popup-menu.hidden { display: none; }
@@ -393,6 +420,68 @@
         <button id="folder-btn-delete" class="bm-btn danger" style="margin-right:auto;">删除</button>
         <button id="folder-btn-cancel" class="bm-btn secondary">取消</button>
         <button id="folder-btn-save" class="bm-btn primary">保存</button>
+      </div>
+    </div>
+
+    <div id="sync-panel" class="panel hidden">
+      <div class="panel-header">
+        <span>数据同步 / 备份</span>
+        <span class="panel-close" data-close="sync">✕</span>
+      </div>
+      <div class="panel-body" style="padding:0;">
+        <div class="sync-section">
+          <div class="sync-section-title"><span>本机设备</span></div>
+          <div class="sync-field">
+            <label>设备名</label>
+            <input type="text" id="sync-device-name" placeholder="设备名" />
+            <button id="sync-device-save" style="padding:0 10px;height:30px;font-size:12px;border-radius:4px;border:1px solid #d5d8dc;background:#fff;cursor:pointer;">保存</button>
+          </div>
+          <div class="sync-field">
+            <label>设备 ID</label>
+            <span id="sync-device-id" style="font-size:11px;color:#999;word-break:break-all;"></span>
+          </div>
+        </div>
+        <div class="sync-section">
+          <div class="sync-section-title"><span>WebDAV 云端备份</span></div>
+          <div class="sync-field">
+            <label>服务器</label>
+            <input type="text" id="sync-webdav-url" placeholder="https://dav.jianguoyun.com/dav/" />
+          </div>
+          <div class="sync-field">
+            <label>用户名</label>
+            <input type="text" id="sync-webdav-user" />
+          </div>
+          <div class="sync-field">
+            <label>密码</label>
+            <input type="password" id="sync-webdav-pass" />
+          </div>
+          <div class="sync-field">
+            <label>远端目录</label>
+            <input type="text" id="sync-webdav-dir" placeholder="portablebrowser/" />
+          </div>
+          <label class="sync-switch">
+            <input type="checkbox" id="sync-webdav-auto" />
+            <span>自动同步（退出时始终备份一次）</span>
+          </label>
+          <div class="sync-actions">
+            <button id="sync-webdav-save" class="primary">保存配置</button>
+            <button id="sync-webdav-test">测试连接</button>
+            <button id="sync-webdav-pull">拉取云端设备列表</button>
+          </div>
+          <div class="sync-hint" id="sync-webdav-status"></div>
+          <div class="sync-remote-list hidden" id="sync-remote-list"></div>
+        </div>
+        <div class="sync-section">
+          <div class="sync-section-title"><span>手动导入 / 导出</span></div>
+          <div class="sync-actions">
+            <button id="sync-export-file">导出到文件</button>
+            <button id="sync-export-clip">复制到剪贴板</button>
+            <button id="sync-import-file">从文件导入</button>
+            <button id="sync-import-clip">从剪贴板导入</button>
+          </div>
+          <div class="sync-hint">导出包含书签、历史、设置；不含标签页。导入时可选择覆盖或合并。</div>
+          <input type="file" id="sync-import-file-input" accept=".json,application/json" style="display:none;" />
+        </div>
       </div>
     </div>
 
