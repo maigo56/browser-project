@@ -314,6 +314,97 @@ function loadTabsState() {
   return null;
 }
 
+// ── 设备标识 / 局域网设备清单 / WebDAV 配置 ──
+const devicePath = path.join(userDataDir, 'device.json');
+const devicesPath = path.join(userDataDir, 'devices.json');
+const webdavPath = path.join(userDataDir, 'webdav.json');
+
+function readJsonSafe(p, fallback) {
+  try {
+    const data = JSON.parse(fs.readFileSync(p, 'utf8'));
+    return data !== null && typeof data === 'object' ? data : fallback;
+  } catch (e) { return fallback; }
+}
+function writeJsonSafe(p, data) {
+  try { fs.writeFileSync(p, JSON.stringify(data, null, 2), 'utf8'); return true; } catch (e) { return false; }
+}
+function randomHex(n) {
+  const bytes = require('crypto').randomBytes(n);
+  return bytes.toString('hex');
+}
+function getOrCreateDevice() {
+  let d = readJsonSafe(devicePath, null);
+  if (d && typeof d.deviceId === 'string' && d.deviceId) {
+    if (typeof d.deviceName !== 'string' || !d.deviceName) {
+      const suffix = d.deviceId.substring(0, 4);
+      d.deviceName = (process.platform === 'win32' ? 'Win-' : 'PC-') + suffix;
+      writeJsonSafe(devicePath, d);
+    }
+    return d;
+  }
+  const id = randomHex(16);
+  const suffix = id.substring(0, 4);
+  d = { deviceId: id, deviceName: (process.platform === 'win32' ? 'Win-' : 'PC-') + suffix, createdAt: Date.now() };
+  writeJsonSafe(devicePath, d);
+  return d;
+}
+function readDevices() {
+  const arr = readJsonSafe(devicesPath, null);
+  return Array.isArray(arr) ? arr : [];
+}
+function writeDevices(arr) { return writeJsonSafe(devicesPath, arr); }
+function readWebdavConfig() {
+  const c = readJsonSafe(webdavPath, null);
+  if (!c) return { url: '', username: '', password: '', remoteDir: 'portablebrowser/', autoSync: false };
+  return {
+    url: typeof c.url === 'string' ? c.url : '',
+    username: typeof c.username === 'string' ? c.username : '',
+    password: typeof c.password === 'string' ? c.password : '',
+    remoteDir: (typeof c.remoteDir === 'string' && c.remoteDir.trim()) ? c.remoteDir.trim() : 'portablebrowser/',
+    autoSync: !!c.autoSync
+  };
+}
+function writeWebdavConfig(c) { return writeJsonSafe(webdavPath, c); }
+const currentDevice = getOrCreateDevice();
+
+let syncDirtyTimer = null;
+let periodicSyncTimer = null;
+
+function markSyncDirty() {
+  const cfg = readWebdavConfig();
+  if (!cfg.autoSync || !cfg.url) return;
+  if (syncDirtyTimer) clearTimeout(syncDirtyTimer);
+  syncDirtyTimer = setTimeout(() => {
+    syncDirtyTimer = null;
+    onAutoSyncTick();
+  }, 30 * 1000);
+}
+
+function startPeriodicSync() {
+  if (periodicSyncTimer) clearInterval(periodicSyncTimer);
+  const cfg = readWebdavConfig();
+  if (!cfg.autoSync || !cfg.url) { periodicSyncTimer = null; return; }
+  periodicSyncTimer = setInterval(onAutoSyncTick, 10 * 60 * 1000);
+}
+
+function onAutoSyncTick() {
+  const cfg = readWebdavConfig();
+  if (!cfg.autoSync || !cfg.url) return;
+  try {
+    if (typeof performWebdavUpload === 'function') performWebdavUpload(false);
+  } catch (e) {}
+}
+
+function triggerExitBackup() {
+  const cfg = readWebdavConfig();
+  if (!cfg.url) return;
+  try {
+    if (typeof performWebdavUploadSync === 'function') performWebdavUploadSync();
+  } catch (e) {}
+}
+
+startPeriodicSync();
+
 function loadTtsOptions() {
   const saved = readSettings();
   if (!saved || typeof saved !== 'object') return;
@@ -489,6 +580,7 @@ function createWindow() {
 
   mainWindow.on('close', () => {
     saveTabsStateSync(false);
+    triggerExitBackup();
   });
 
   mainWindow.on('closed', () => {
@@ -900,15 +992,39 @@ ipcMain.handle('tab:reload', () => {
 
 // ── IPC：书签（新接口）──
 ipcMain.handle('bookmarks:get-all', () => readBookmarks());
-ipcMain.handle('bookmarks:add', (e, bm) => addBookmarkFs(bm));
-ipcMain.handle('bookmarks:update', (e, id, patch) => updateBookmarkFs(id, patch));
-ipcMain.handle('bookmarks:remove', (e, id) => removeBookmarkFs(id));
-ipcMain.handle('bookmarks:move', (e, id, newParentId, beforeId) => moveBookmarkFs(id, newParentId, beforeId));
+ipcMain.handle('bookmarks:add', (e, bm) => { const r = addBookmarkFs(bm); markSyncDirty(); return r; });
+ipcMain.handle('bookmarks:update', (e, id, patch) => { const r = updateBookmarkFs(id, patch); markSyncDirty(); return r; });
+ipcMain.handle('bookmarks:remove', (e, id) => { const r = removeBookmarkFs(id); markSyncDirty(); return r; });
+ipcMain.handle('bookmarks:move', (e, id, newParentId, beforeId) => { const r = moveBookmarkFs(id, newParentId, beforeId); markSyncDirty(); return r; });
 ipcMain.handle('bookmarks:get-tags', () => getBookmarkTagsFs());
 ipcMain.handle('bookmarks:find-by-url', (e, url) => findBookmarkByUrlFs(url));
-ipcMain.handle('folders:create', (e, name, parentId) => createFolderFs(name, parentId));
-ipcMain.handle('folders:rename', (e, id, name) => renameFolderFs(id, name));
-ipcMain.handle('folders:delete', (e, id) => deleteFolderFs(id));
+ipcMain.handle('folders:create', (e, name, parentId) => { const r = createFolderFs(name, parentId); markSyncDirty(); return r; });
+ipcMain.handle('folders:rename', (e, id, name) => { const r = renameFolderFs(id, name); markSyncDirty(); return r; });
+ipcMain.handle('folders:delete', (e, id) => { const r = deleteFolderFs(id); markSyncDirty(); return r; });
+
+// ── IPC：设备 / 同步配置 ──
+ipcMain.handle('sync:get-device', () => getOrCreateDevice());
+ipcMain.handle('sync:set-device-name', (e, name) => {
+  const d = getOrCreateDevice();
+  if (typeof name === 'string' && name.trim()) d.deviceName = name.trim();
+  writeJsonSafe(devicePath, d);
+  return d;
+});
+ipcMain.handle('sync:get-devices', () => readDevices());
+ipcMain.handle('sync:get-webdav', () => readWebdavConfig());
+ipcMain.handle('sync:set-webdav', (e, cfg) => {
+  if (!cfg || typeof cfg !== 'object') return readWebdavConfig();
+  const next = {
+    url: typeof cfg.url === 'string' ? cfg.url : '',
+    username: typeof cfg.username === 'string' ? cfg.username : '',
+    password: typeof cfg.password === 'string' ? cfg.password : '',
+    remoteDir: (typeof cfg.remoteDir === 'string' && cfg.remoteDir.trim()) ? cfg.remoteDir.trim() : 'portablebrowser/',
+    autoSync: !!cfg.autoSync
+  };
+  writeWebdavConfig(next);
+  startPeriodicSync();
+  return next;
+});
 
 // 旧接口兼容（前端已不用，保留兜底）
 ipcMain.handle('app:get-bookmarks', () => readBookmarks());
