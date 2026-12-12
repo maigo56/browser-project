@@ -713,6 +713,8 @@ class MainActivity : Activity() {
     }
 
     private fun isDescendantFolder(arr: JSONArray, ancestorId: String, nodeId: String): Boolean {
+        if (ancestorId.isBlank() || nodeId.isBlank()) return false
+        if (ancestorId == nodeId) return true
         var parent = ""
         for (i in 0 until arr.length()) {
             val obj = arr.optJSONObject(i) ?: continue
@@ -851,7 +853,10 @@ class MainActivity : Activity() {
     }
 
     private fun deleteFolderFs(id: String): JSONArray {
-        if (id.isBlank()) return readBookmarks()
+        if (id.isBlank()) {
+            Log.w("BrowserBridge", "[deleteFolder] blocked empty id")
+            return readBookmarks()
+        }
         val arr = readBookmarks()
         var exists = false
         for (i in 0 until arr.length()) {
@@ -860,11 +865,13 @@ class MainActivity : Activity() {
         }
         if (!exists) return arr
         val toDelete = collectDescendantIds(arr, id)
+        Log.w("BrowserBridge", "[deleteFolder] deleting " + toDelete.size + " items from folder " + id + ", total before=" + arr.length())
         val newArr = JSONArray()
         for (i in 0 until arr.length()) {
             val obj = arr.optJSONObject(i) ?: continue
             if (!toDelete.contains(obj.optString("id", ""))) newArr.put(obj)
         }
+        Log.w("BrowserBridge", "[deleteFolder] after delete, total=" + newArr.length())
         writeBookmarks(newArr)
         return newArr
     }
