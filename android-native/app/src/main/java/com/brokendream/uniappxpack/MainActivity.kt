@@ -784,6 +784,7 @@ class MainActivity : Activity() {
     }
 
     private fun removeBookmarkFs(id: String): JSONArray {
+        if (id.isBlank()) return readBookmarks()
         val arr = readBookmarks()
         val newArr = JSONArray()
         for (i in 0 until arr.length()) {
@@ -795,6 +796,7 @@ class MainActivity : Activity() {
     }
 
     private fun moveBookmarkFs(id: String, newParentId: String?, beforeId: String?): JSONArray {
+        if (id.isBlank()) return readBookmarks()
         val arr = readBookmarks()
         var target: JSONObject? = null
         val rest = JSONArray()
@@ -849,6 +851,7 @@ class MainActivity : Activity() {
     }
 
     private fun deleteFolderFs(id: String): JSONArray {
+        if (id.isBlank()) return readBookmarks()
         val arr = readBookmarks()
         var exists = false
         for (i in 0 until arr.length()) {
@@ -895,7 +898,20 @@ class MainActivity : Activity() {
     }
 
     private fun writeBookmarks(arr: JSONArray) {
-        prefs.edit().putString("bookmarks", arr.toString()).apply()
+        try {
+            var prevCount = 0
+            val prevStr = prefs.getString("bookmarks", "[]") ?: "[]"
+            try { prevCount = JSONArray(prevStr).length() } catch (e: Exception) {}
+            val nextCount = arr.length()
+            if (prevCount >= 5 && nextCount < prevCount / 2) {
+                val ts = java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(java.util.Date())
+                prefs.edit().putString("bookmarks_suspicious_" + ts, prevStr).apply()
+                Log.w("BrowserBridge", "suspicious bookmark shrink: $prevCount -> $nextCount, backup saved")
+            }
+            prefs.edit().putString("bookmarks", arr.toString()).apply()
+        } catch (e: Exception) {
+            Log.e("BrowserBridge", "writeBookmarks failed", e)
+        }
     }
 
     private fun buildEnginesJson(): String {
