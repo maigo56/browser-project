@@ -164,6 +164,7 @@ class MainActivity : Activity() {
             createTab("")
         }
         initTts(null)
+        startPeriodicSync()
     }
 
     @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
@@ -524,6 +525,7 @@ class MainActivity : Activity() {
     override fun onPause() {
         super.onPause()
         saveTabsState()
+        triggerExitBackup()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -579,6 +581,7 @@ class MainActivity : Activity() {
 
     private fun writeHistory(arr: JSONArray) {
         prefs.edit().putString("history", arr.toString()).apply()
+        markSyncDirty()
     }
 
     private fun nextHistoryId(arr: JSONArray): Int {
@@ -654,6 +657,111 @@ class MainActivity : Activity() {
         return s.toByteArray(Charsets.UTF_8).size.toLong()
     }
 
+    // ── 设备标识 / WebDAV 配置 / 设备清单 ──
+    private var webdavUploader: (() -> Unit)? = null
+    private var webdavUploaderSync: (() -> Unit)? = null
+    private val syncHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var syncDirtyRunnable: Runnable? = null
+    private var periodicSyncRunnable: Runnable? = null
+    private var lastBackPressAt = 0L
+
+    private fun readDeviceInfo(): JSONObject {
+        val s = prefs.getString("device", "") ?: ""
+        if (s.isNotBlank()) {
+            try {
+                val obj = JSONObject(s)
+                if (obj.optString("deviceId", "").isNotEmpty()) {
+                    if (obj.optString("deviceName", "").isBlank()) {
+                        val suffix = obj.optString("deviceId", "").take(4)
+                        obj.put("deviceName", "Android-" + suffix)
+                        prefs.edit().putString("device", obj.toString()).apply()
+                    }
+                    return obj
+                }
+            } catch (e: Exception) {}
+        }
+        val id = java.util.UUID.randomUUID().toString().replace("-", "")
+        val suffix = id.take(4)
+        val obj = JSONObject()
+        obj.put("deviceId", id)
+        obj.put("deviceName", "Android-" + suffix)
+        obj.put("createdAt", System.currentTimeMillis())
+        prefs.edit().putString("device", obj.toString()).apply()
+        return obj
+    }
+
+    private fun writeDeviceInfo(obj: JSONObject) {
+        prefs.edit().putString("device", obj.toString()).apply()
+    }
+
+    private fun readDevices(): JSONArray {
+        val s = prefs.getString("devices", "[]") ?: "[]"
+        return try { JSONArray(s) } catch (e: Exception) { JSONArray() }
+    }
+
+    private fun writeDevices(arr: JSONArray) {
+        prefs.edit().putString("devices", arr.toString()).apply()
+    }
+
+    private fun readWebdav(): JSONObject {
+        val s = prefs.getString("webdav", "") ?: ""
+        if (s.isBlank()) {
+            val obj = JSONObject()
+            obj.put("url", "")
+            obj.put("username", "")
+            obj.put("password", "")
+            obj.put("remoteDir", "portablebrowser/")
+            obj.put("autoSync", false)
+            return obj
+        }
+        return try { JSONObject(s) } catch (e: Exception) { JSONObject() }
+    }
+
+    private fun writeWebdav(obj: JSONObject) {
+        prefs.edit().putString("webdav", obj.toString()).apply()
+        startPeriodicSync()
+    }
+
+    private fun markSyncDirty() {
+        try {
+            val cfg = readWebdav()
+            if (!cfg.optBoolean("autoSync", false) || cfg.optString("url", "").isBlank()) return
+            syncDirtyRunnable?.let { syncHandler.removeCallbacks(it) }
+            val r = Runnable { onAutoSyncTick() }
+            syncDirtyRunnable = r
+            syncHandler.postDelayed(r, 30 * 1000)
+        } catch (e: Exception) {}
+    }
+
+    private fun startPeriodicSync() {
+        periodicSyncRunnable?.let { syncHandler.removeCallbacks(it) }
+        periodicSyncRunnable = null
+        try {
+            val cfg = readWebdav()
+            if (!cfg.optBoolean("autoSync", false) || cfg.optString("url", "").isBlank()) return
+            val r = object : Runnable {
+                override fun run() {
+                    onAutoSyncTick()
+                    syncHandler.postDelayed(this, 10 * 60 * 1000)
+                }
+            }
+            periodicSyncRunnable = r
+            syncHandler.postDelayed(r, 10 * 60 * 1000)
+        } catch (e: Exception) {}
+    }
+
+    private fun onAutoSyncTick() {
+        try { webdavUploader?.invoke() } catch (e: Exception) {}
+    }
+
+    private fun triggerExitBackup() {
+        try {
+            val cfg = readWebdav()
+            if (cfg.optString("url", "").isBlank()) return
+            webdavUploaderSync?.invoke()
+        } catch (e: Exception) {}
+    }
+
     private fun readSettings(): JSONObject {
         val s = prefs.getString("settings", "{}") ?: "{}"
         return try { JSONObject(s) } catch (e: Exception) { JSONObject() }
@@ -661,6 +769,7 @@ class MainActivity : Activity() {
 
     private fun writeSettings(obj: JSONObject) {
         prefs.edit().putString("settings", obj.toString()).apply()
+        markSyncDirty()
     }
 
     private fun readBookmarks(): JSONArray {
@@ -916,6 +1025,7 @@ class MainActivity : Activity() {
                 Log.w("BrowserBridge", "suspicious bookmark shrink: $prevCount -> $nextCount, backup saved")
             }
             prefs.edit().putString("bookmarks", arr.toString()).apply()
+            markSyncDirty()
         } catch (e: Exception) {
             Log.e("BrowserBridge", "writeBookmarks failed", e)
         }
@@ -1241,12 +1351,59 @@ class MainActivity : Activity() {
 
         @JavascriptInterface
         fun ttsCurrentEngine(): String = try { tts?.defaultEngine ?: "" } catch (e: Exception) { "" }
+
+        @JavascriptInterface
+        fun syncGetDevice(): String = readDeviceInfo().toString()
+
+        @JavascriptInterface
+        fun syncSetDeviceName(name: String?): String {
+            val d = readDeviceInfo()
+            if (!name.isNullOrBlank()) d.put("deviceName", name.trim())
+            writeDeviceInfo(d)
+            return d.toString()
+        }
+
+        @JavascriptInterface
+        fun syncGetDevices(): String = readDevices().toString()
+
+        @JavascriptInterface
+        fun syncGetWebdav(): String = readWebdav().toString()
+
+        @JavascriptInterface
+        fun syncSetWebdav(json: String?): String {
+            if (json.isNullOrBlank()) return readWebdav().toString()
+            try {
+                val input = JSONObject(json)
+                val next = JSONObject()
+                next.put("url", input.optString("url", ""))
+                next.put("username", input.optString("username", ""))
+                next.put("password", input.optString("password", ""))
+                val rd = input.optString("remoteDir", "").trim()
+                next.put("remoteDir", if (rd.isNotEmpty()) rd else "portablebrowser/")
+                next.put("autoSync", input.optBoolean("autoSync", false))
+                writeWebdav(next)
+                return next.toString()
+            } catch (e: Exception) {
+                return readWebdav().toString()
+            }
+        }
     }
 
     @Suppress("DEPRECATION")
     override fun onBackPressed() {
         val wv = getActiveWebView()
-        if (wv != null && wv.canGoBack()) wv.goBack() else super.onBackPressed()
+        if (wv != null && wv.canGoBack()) {
+            wv.goBack()
+            lastBackPressAt = 0L
+            return
+        }
+        val now = System.currentTimeMillis()
+        if (now - lastBackPressAt < 2000) {
+            finish()
+            return
+        }
+        lastBackPressAt = now
+        android.widget.Toast.makeText(this, "再按一次返回键退出", android.widget.Toast.LENGTH_SHORT).show()
     }
 
     override fun onDestroy() {
