@@ -1560,6 +1560,7 @@
     delBtn.title = '删除文件夹及其全部内容';
     delBtn.addEventListener('click', async (e) => {
       e.stopPropagation();
+      if (!folder || typeof folder.id !== 'string' || !folder.id.trim()) return;
       if (!window.confirm('删除文件夹「' + (folder.name || '') + '」及其全部内容？')) return;
       await shell.deleteFolder(folder.id).catch(() => {});
       renderBookmarks();
