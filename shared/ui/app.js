@@ -382,6 +382,15 @@
   const syncImportFileBtn = $('sync-import-file');
   const syncImportClipBtn = $('sync-import-clip');
   const syncImportFileInput = $('sync-import-file-input');
+  const importModePanel = $('import-mode-panel');
+  const importModeMergeBtn = $('import-mode-merge');
+  const importModeOverwriteBtn = $('import-mode-overwrite');
+  const conflictsPanel = $('conflicts-panel');
+  const conflictsList = $('conflicts-list');
+  const conflictsSummary = $('conflicts-summary');
+  const conflictsClear = $('conflicts-clear');
+  const syncOpenConflicts = $('sync-open-conflicts');
+  const syncConflictsCount = $('sync-conflicts-count');
   const bookmarkEditPanel = $('bookmark-edit-panel');
   const bmEditTitle = $('bm-edit-title');
   const bmEditName = $('bm-edit-name');
@@ -618,6 +627,8 @@
     folderEditPanel.classList.toggle('hidden', name !== 'folder-edit');
     promptPanel.classList.toggle('hidden', name !== 'prompt');
     if (syncPanel) syncPanel.classList.toggle('hidden', name !== 'sync');
+    if (importModePanel) importModePanel.classList.toggle('hidden', name !== 'import-mode');
+    if (conflictsPanel) conflictsPanel.classList.toggle('hidden', name !== 'conflicts');
     syncUiHeight();
     if (name === 'bookmark') {
       if (bmManageMode) toggleBmManageMode(false);
@@ -629,6 +640,7 @@
     if (name === 'bookmark-edit') renderBookmarkEdit();
     if (name === 'folder-edit') renderFolderEdit();
     if (name === 'sync') renderSyncPanel();
+    if (name === 'conflicts') renderConflicts();
   }
 
   async function closePanel() {
@@ -657,6 +669,8 @@
       if (bookmarkEditPanel) bookmarkEditPanel.classList.toggle('hidden', prev !== 'bookmark-edit');
       if (folderEditPanel) folderEditPanel.classList.toggle('hidden', prev !== 'folder-edit');
       if (syncPanel) syncPanel.classList.toggle('hidden', prev !== 'sync');
+      if (importModePanel) importModePanel.classList.toggle('hidden', prev !== 'import-mode');
+      if (conflictsPanel) conflictsPanel.classList.toggle('hidden', prev !== 'conflicts');
       if (prev === 'bookmark') renderBookmarks();
       const _ov = pendingParentOverride;
       pendingParentOverride = null;
@@ -688,6 +702,8 @@
     if (folderParentTrigger) folderParentTrigger.classList.remove('open');
     promptPanel.classList.add('hidden');
     if (syncPanel) syncPanel.classList.add('hidden');
+    if (importModePanel) importModePanel.classList.add('hidden');
+    if (conflictsPanel) conflictsPanel.classList.add('hidden');
     promptCallback = null;
     syncUiHeight();
   }
@@ -970,8 +986,107 @@
       else toast('复制失败：' + ((r && r.error) || '未知错误'), 3000);
     });
   }
-  if (syncImportFileBtn) syncImportFileBtn.addEventListener('click', () => toast('从文件导入将在后续版本实现', 2000));
-  if (syncImportClipBtn) syncImportClipBtn.addEventListener('click', () => toast('从剪贴板导入将在后续版本实现', 2000));
+  let pendingImportPayload = null;
+  let pendingImportSource = '';
+
+  async function doImportStart(source) {
+    if (typeof shell.importSyncFile !== 'function' && source === 'file') { toast('当前平台不支持从文件导入', 2000); return; }
+    if (typeof shell.importSyncClip !== 'function' && source === 'clip') { toast('当前平台不支持从剪贴板导入', 2000); return; }
+    let r;
+    try {
+      r = (source === 'file') ? await shell.importSyncFile() : await shell.importSyncClip();
+    } catch (e) {
+      toast('读取失败：' + (e && e.message ? e.message : e), 3000);
+      return;
+    }
+    if (!r || !r.ok) {
+      if (r && r.canceled) toast('已取消', 1500);
+      else toast('读取失败：' + ((r && r.error) || '未知错误'), 3000);
+      return;
+    }
+    if (!r.payload || typeof r.payload !== 'object') {
+      toast('导入数据格式无效', 2500);
+      return;
+    }
+    pendingImportPayload = r.payload;
+    pendingImportSource = source;
+    openPanel('import-mode', 'sync');
+  }
+
+  async function doImportApply(mode) {
+    if (!pendingImportPayload) { closePanel(); return; }
+    if (typeof shell.applySyncImport !== 'function') { toast('当前平台不支持导入', 2000); return; }
+    const payload = pendingImportPayload;
+    const source = pendingImportSource;
+    pendingImportPayload = null;
+    pendingImportSource = '';
+    let r;
+    try {
+      r = await shell.applySyncImport(payload, mode, source);
+    } catch (e) {
+      toast('应用失败：' + (e && e.message ? e.message : e), 3000);
+      closePanel();
+      return;
+    }
+    closePanel();
+    if (r && r.ok) {
+      const stats = r.stats || {};
+      const conflicts = Array.isArray(r.conflicts) ? r.conflicts.length : 0;
+      let msg = '导入完成';
+      if (mode === 'overwrite') msg += '（覆盖）';
+      msg += ' · 书签 ' + (stats.bookmarks || 0) + ' · 历史 ' + (stats.history || 0);
+      if (conflicts > 0) msg += ' · ' + conflicts + ' 项冲突';
+      toast(msg, 4500);
+      renderBookmarks();
+      updateBookmarkButtonState();
+    } else {
+      toast('导入失败：' + ((r && r.error) || '未知错误'), 3000);
+    }
+  }
+
+  if (syncImportFileBtn) syncImportFileBtn.addEventListener('click', () => doImportStart('file'));
+  if (syncImportClipBtn) syncImportClipBtn.addEventListener('click', () => doImportStart('clip'));
+  if (importModeMergeBtn) importModeMergeBtn.addEventListener('click', () => doImportApply('merge'));
+  if (importModeOverwriteBtn) importModeOverwriteBtn.addEventListener('click', () => doImportApply('overwrite'));
+
+  if (syncOpenConflicts) {
+    syncOpenConflicts.addEventListener('click', () => openPanel('conflicts', 'sync'));
+  }
+
+  function updateSyncConflictsCount() {
+    if (!syncConflictsCount || typeof shell.getConflicts !== 'function') return;
+    shell.getConflicts().then((list) => {
+      let n = 0;
+      (list || []).forEach((entry) => {
+        const items = Array.isArray(entry.items) ? entry.items : [];
+        items.forEach((it) => { if (!it.resolved) n += 1; });
+      });
+      syncConflictsCount.textContent = String(n);
+    }).catch(() => {});
+  }
+
+  function renderConflicts() {
+    if (!conflictsList) return;
+    if (typeof shell.getConflicts !== 'function') {
+      conflictsList.innerHTML = '<div class="conflict-empty">当前平台不支持</div>';
+      if (conflictsSummary) conflictsSummary.textContent = '当前平台不支持';
+      return;
+    }
+    shell.getConflicts().then((list) => {
+      if (!list || !list.length) {
+        conflictsList.innerHTML = '<div class="conflict-empty">暂无冲突记录</div>';
+        if (conflictsSummary) conflictsSummary.textContent = '无未处理冲突';
+        return;
+      }
+      let totalUnresolved = 0;
+      list.forEach(e => (e.items || []).forEach(it => { if (!it.resolved) totalUnresolved += 1; }));
+      if (conflictsSummary) conflictsSummary.textContent = totalUnresolved > 0 ? '共 ' + totalUnresolved + ' 项未处理' : '全部已处理';
+      conflictsList.innerHTML = '<div class="conflict-empty" style="padding:24px 16px;">冲突详情界面将在下一批完成（当前共 ' + totalUnresolved + ' 项未处理）</div>';
+      if (syncConflictsCount) syncConflictsCount.textContent = String(totalUnresolved);
+    }).catch(() => {
+      conflictsList.innerHTML = '<div class="conflict-empty">读取失败</div>';
+    });
+  }
 
   // ── 通用输入弹窗 ──
   function customPrompt(title, defaultValue, onConfirm, returnTo) {
