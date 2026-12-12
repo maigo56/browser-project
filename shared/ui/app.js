@@ -2071,6 +2071,7 @@
       { label: '历史', action: 'history-submenu', arrow: '▸' },
       { label: 'TTS 设置', action: 'settings' },
       { label: '数据同步 / 备份', action: 'sync' },
+      { label: '开发者工具', action: 'devtools' },
       { label: '退出', action: 'quit' }
     ];
     items.forEach(it => {
@@ -2095,6 +2096,17 @@
           if (it.action === 'bookmarks') openPanel('bookmark');
           else if (it.action === 'settings') openPanel('settings');
           else if (it.action === 'sync') openPanel('sync');
+          else if (it.action === 'devtools') {
+            if (shell.platform === 'android') {
+              toast('安卓端暂不支持开发者工具', 2000);
+            } else if (typeof shell.openDevTools === 'function') {
+              shell.openDevTools().then(r => {
+                if (r && !r.ok) toast('打开失败：' + (r.error || '未知错误'), 2500);
+              }).catch(() => toast('打开失败', 2000));
+            } else {
+              toast('当前平台不支持', 2000);
+            }
+          }
           else if (it.action === 'quit') { try { shell.close(); } catch (e) {} }
         }
       });
