@@ -35,8 +35,12 @@ contextBridge.exposeInMainWorld('browserShell', {
   setWebdav: (cfg) => ipcRenderer.invoke('sync:set-webdav', cfg),
   exportSyncFile: () => ipcRenderer.invoke('sync:export-file'),
   exportSyncClip: () => ipcRenderer.invoke('sync:export-clip'),
-  exportSyncFile: () => ipcRenderer.invoke('sync:export-file'),
-  exportSyncClip: () => ipcRenderer.invoke('sync:export-clip'),
+  importSyncFile: () => ipcRenderer.invoke('sync:import-file'),
+  importSyncClip: () => ipcRenderer.invoke('sync:import-clip'),
+  applySyncImport: (payload, mode, source) => ipcRenderer.invoke('sync:apply-import', payload, mode, source),
+  getConflicts: () => ipcRenderer.invoke('sync:get-conflicts'),
+  clearConflicts: () => ipcRenderer.invoke('sync:clear-conflicts'),
+  resolveConflictItem: (conflictId, itemId, choice) => ipcRenderer.invoke('sync:resolve-conflict-item', conflictId, itemId, choice),
 
   // ── 导航控制 ──
   goBack: () => ipcRenderer.invoke('tab:go-back'),
