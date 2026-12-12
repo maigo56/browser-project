@@ -36,7 +36,9 @@
     setDeviceName: (name) => Promise.resolve({ deviceId: '', deviceName: name || '' }),
     getDevices: () => Promise.resolve([]),
     getWebdav: () => Promise.resolve({ url: '', username: '', password: '', remoteDir: 'portablebrowser/', autoSync: false }),
-    setWebdav: (cfg) => Promise.resolve(cfg || {})
+    setWebdav: (cfg) => Promise.resolve(cfg || {}),
+    exportSyncFile: () => Promise.resolve({ ok: false }),
+    exportSyncClip: () => Promise.resolve({ ok: false })
   };
   function buildAndroidShell(bridge) {
     const listeners = { navState: [], progress: [], downloadDone: [], downloadBlocked: [], ttsState: [], ttsBlockState: [], ttsVoices: [], tabsUpdated: [] };
@@ -890,8 +892,23 @@
 
   if (syncWebdavTestBtn) syncWebdavTestBtn.addEventListener('click', () => toast('测试连接将在后续版本实现', 2000));
   if (syncWebdavPullBtn) syncWebdavPullBtn.addEventListener('click', () => toast('拉取云端设备列表将在后续版本实现', 2000));
-  if (syncExportFileBtn) syncExportFileBtn.addEventListener('click', () => toast('导出到文件将在后续版本实现', 2000));
-  if (syncExportClipBtn) syncExportClipBtn.addEventListener('click', () => toast('复制到剪贴板将在后续版本实现', 2000));
+  if (syncExportFileBtn) {
+    syncExportFileBtn.addEventListener('click', async () => {
+      if (typeof shell.exportSyncFile !== 'function') { toast('当前平台不支持', 2000); return; }
+      const r = await shell.exportSyncFile().catch(() => ({ ok: false }));
+      if (r && r.ok) toast('已导出到：' + (r.path || '文件'), 3000);
+      else if (r && r.canceled) toast('已取消', 1500);
+      else toast('导出失败：' + ((r && r.error) || '未知错误'), 3000);
+    });
+  }
+  if (syncExportClipBtn) {
+    syncExportClipBtn.addEventListener('click', async () => {
+      if (typeof shell.exportSyncClip !== 'function') { toast('当前平台不支持', 2000); return; }
+      const r = await shell.exportSyncClip().catch(() => ({ ok: false }));
+      if (r && r.ok) toast('已复制到剪贴板', 2000);
+      else toast('复制失败：' + ((r && r.error) || '未知错误'), 3000);
+    });
+  }
   if (syncImportFileBtn) syncImportFileBtn.addEventListener('click', () => toast('从文件导入将在后续版本实现', 2000));
   if (syncImportClipBtn) syncImportClipBtn.addEventListener('click', () => toast('从剪贴板导入将在后续版本实现', 2000));
 
