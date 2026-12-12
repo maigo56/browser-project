@@ -770,7 +770,7 @@
         return;
       }
       const f = folderEditState.folder;
-      if (!f) { closePanel(); return; }
+      if (!f || typeof f.id !== 'string' || !f.id.trim()) { closePanel(); return; }
       try {
         if (newName !== (f.name || '')) {
           await shell.renameFolder(f.id, newName).catch(() => {});
@@ -804,8 +804,8 @@
 
   if (folderBtnDelete) {
     folderBtnDelete.addEventListener('click', async () => {
-      if (!folderEditState.folder) return;
       const f = folderEditState.folder;
+      if (!f || typeof f.id !== 'string' || !f.id.trim()) return;
       if (!window.confirm('删除文件夹「' + (f.name || '') + '」及其全部内容？')) return;
       await shell.deleteFolder(f.id).catch(() => {});
       closePanel();
