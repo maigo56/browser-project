@@ -370,6 +370,25 @@ const currentDevice = getOrCreateDevice();
 let syncDirtyTimer = null;
 let periodicSyncTimer = null;
 
+function collectSyncPayload() {
+  const d = getOrCreateDevice();
+  return {
+    version: 1,
+    deviceId: d.deviceId || '',
+    deviceName: d.deviceName || '',
+    updatedAt: Date.now(),
+    data: {
+      bookmarks: readBookmarks(),
+      history: loadHistory(),
+      settings: readSettings()
+    }
+  };
+}
+
+function buildSyncJson() {
+  return JSON.stringify(collectSyncPayload(), null, 2);
+}
+
 function markSyncDirty() {
   const cfg = readWebdavConfig();
   if (!cfg.autoSync || !cfg.url) return;
@@ -1012,6 +1031,33 @@ ipcMain.handle('sync:set-device-name', (e, name) => {
 });
 ipcMain.handle('sync:get-devices', () => readDevices());
 ipcMain.handle('sync:get-webdav', () => readWebdavConfig());
+ipcMain.handle('sync:export-file', async () => {
+  try {
+    const d = getOrCreateDevice();
+    const ts = new Date().toISOString().replace(/[:.]/g, '-').substring(0, 19);
+    const safeName = (d.deviceName || 'device').replace(/[^a-zA-Z0-9\u4e00-\u9fa5_-]/g, '_');
+    const defaultPath = path.join(downloadsDir, 'portablebrowser-' + safeName + '-' + ts + '.json');
+    const result = await dialog.showSaveDialog({
+      title: '导出同步数据',
+      defaultPath: defaultPath,
+      filters: [{ name: 'JSON', extensions: ['json'] }]
+    });
+    if (result.canceled || !result.filePath) return { ok: false, canceled: true };
+    fs.writeFileSync(result.filePath, buildSyncJson(), 'utf8');
+    return { ok: true, path: result.filePath };
+  } catch (e) {
+    return { ok: false, error: e.message || String(e) };
+  }
+});
+ipcMain.handle('sync:export-clip', () => {
+  try {
+    const { clipboard } = require('electron');
+    clipboard.writeText(buildSyncJson());
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: e.message || String(e) };
+  }
+});
 ipcMain.handle('sync:set-webdav', (e, cfg) => {
   if (!cfg || typeof cfg !== 'object') return readWebdavConfig();
   const next = {
