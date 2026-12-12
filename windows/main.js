@@ -133,6 +133,8 @@ function collectDescendantIds(list, folderId) {
 }
 
 function isDescendantFolder(list, ancestorId, nodeId) {
+  if (!ancestorId || !nodeId) return false;
+  if (ancestorId === nodeId) return true;
   let cur = list.find(x => x.id === nodeId);
   while (cur && cur.parentId) {
     if (cur.parentId === ancestorId) return true;
@@ -224,13 +226,21 @@ function renameFolderFs(id, name) {
 }
 
 function deleteFolderFs(id) {
-  if (typeof id !== 'string' || !id.trim()) return readBookmarks();
+  if (typeof id !== 'string' || !id.trim()) {
+    console.warn('[deleteFolder] blocked empty id');
+    return readBookmarks();
+  }
   const list = readBookmarks();
   const folder = list.find(x => x.id === id && x.type === 'folder');
-  if (!folder) return list;
+  if (!folder) {
+    console.warn('[deleteFolder] folder not found: ' + id);
+    return list;
+  }
   const toDelete = collectDescendantIds(list, id);
+  console.log('[deleteFolder] deleting ' + toDelete.length + ' items from folder ' + id + ' (' + (folder.name || '') + '), total before=' + list.length);
   const set = new Set(toDelete);
   const newList = list.filter(x => !set.has(x.id));
+  console.log('[deleteFolder] after delete, total=' + newList.length);
   writeBookmarks(newList);
   return newList;
 }
