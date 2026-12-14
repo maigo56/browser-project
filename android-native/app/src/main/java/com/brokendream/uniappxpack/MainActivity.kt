@@ -530,7 +530,9 @@ class MainActivity : Activity() {
                     val uri = data.data!!
                     val text = contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() } ?: ""
                     val payload = JSONObject(text)
-                    val result = applySyncPayload(payload, "merge", "file")
+                    val result = JSONObject()
+                    result.put("ok", true)
+                    result.put("payload", payload)
                     evalUi("window.__androidSyncImportResult && window.__androidSyncImportResult(" + JSONObject.quote(result.toString()) + ");")
                 } catch (e: Exception) {
                     val r = JSONObject()
