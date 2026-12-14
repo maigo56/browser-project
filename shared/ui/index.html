@@ -160,7 +160,8 @@
   .conflict-item .conflict-actions button.chosen { background: #4a90e2; color: #fff; border-color: #4a90e2; }
   .conflict-empty { padding: 32px 16px; text-align: center; color: #999; font-size: 13px; }
   .conflict-toolbar { padding: 8px 16px; background: #f8f9fa; border-bottom: 1px solid #eee; display: flex; gap: 8px; align-items: center; font-size: 12px; color: #666; }
-  .conflict-toolbar button { padding: 4px 10px; font-size: 12px; border-radius: 4px; border: 1px solid #d5d8dc; background: #fff; color: #333; cursor: pointer; }
+  .conflict-toolbar #conflicts-summary { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .conflict-toolbar button { padding: 4px 10px; font-size: 12px; border-radius: 4px; border: 1px solid #d5d8dc; background: #fff; color: #333; cursor: pointer; flex-shrink: 0; }
   .conflict-toolbar button.danger { color: #d33; border-color: #f0b0b0; }
 
   /* 数据同步/备份 */
