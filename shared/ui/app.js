@@ -389,6 +389,8 @@
   const conflictsList = $('conflicts-list');
   const conflictsSummary = $('conflicts-summary');
   const conflictsClear = $('conflicts-clear');
+  const conflictsBatchLocal = $('conflicts-batch-local');
+  const conflictsBatchRemote = $('conflicts-batch-remote');
   const syncOpenConflicts = $('sync-open-conflicts');
   const syncConflictsCount = $('sync-conflicts-count');
   const bookmarkEditPanel = $('bookmark-edit-panel');
@@ -940,6 +942,7 @@
       if (syncWebdavAuto) syncWebdavAuto.checked = !!webdav.autoSync;
       if (syncWebdavStatus) syncWebdavStatus.textContent = '';
       if (syncRemoteList) { syncRemoteList.classList.add('hidden'); syncRemoteList.innerHTML = ''; }
+      if (typeof updateSyncConflictsCount === 'function') updateSyncConflictsCount();
     } catch (e) {}
   }
 
@@ -1053,6 +1056,56 @@
     syncOpenConflicts.addEventListener('click', () => openPanel('conflicts', 'sync'));
   }
 
+  if (conflictsClear) {
+    conflictsClear.addEventListener('click', async () => {
+      if (!window.confirm('清空全部冲突记录？未处理的冲突将被丢弃。')) return;
+      if (typeof shell.clearConflicts !== 'function') return;
+      await shell.clearConflicts().catch(() => {});
+      renderConflicts();
+      updateSyncConflictsCount();
+    });
+  }
+
+  if (conflictsBatchLocal) {
+    conflictsBatchLocal.addEventListener('click', async () => {
+      if (typeof shell.getConflicts !== 'function') return;
+      const list = await shell.getConflicts().catch(() => []);
+      let count = 0;
+      for (const entry of (list || [])) {
+        for (const it of (entry.items || [])) {
+          if (!it.resolved) {
+            await shell.resolveConflictItem(entry.id, it.id, 'local').catch(() => {});
+            count++;
+          }
+        }
+      }
+      toast(count > 0 ? '已以本地为准处理 ' + count + ' 项' : '没有未处理的冲突', 2000);
+      renderConflicts();
+      updateSyncConflictsCount();
+    });
+  }
+
+  if (conflictsBatchRemote) {
+    conflictsBatchRemote.addEventListener('click', async () => {
+      if (typeof shell.getConflicts !== 'function') return;
+      const list = await shell.getConflicts().catch(() => []);
+      let count = 0;
+      for (const entry of (list || [])) {
+        for (const it of (entry.items || [])) {
+          if (!it.resolved) {
+            await shell.resolveConflictItem(entry.id, it.id, 'remote').catch(() => {});
+            count++;
+          }
+        }
+      }
+      toast(count > 0 ? '已以远程为准处理 ' + count + ' 项' : '没有未处理的冲突', 2000);
+      renderConflicts();
+      updateSyncConflictsCount();
+      renderBookmarks();
+      updateBookmarkButtonState();
+    });
+  }
+
   function updateSyncConflictsCount() {
     if (!syncConflictsCount || typeof shell.getConflicts !== 'function') return;
     shell.getConflicts().then((list) => {
@@ -1063,6 +1116,37 @@
       });
       syncConflictsCount.textContent = String(n);
     }).catch(() => {});
+  }
+
+  function formatConflictSide(type, value) {
+    if (value === null || value === undefined) return '（空）';
+    if (typeof value !== 'object') return String(value);
+    if (type === 'bookmark') {
+      const parts = [];
+      parts.push('标题：' + (value.title || ''));
+      parts.push('URL：' + (value.url || ''));
+      parts.push('父级：' + (value.parentId || '根目录'));
+      parts.push('标签：' + (Array.isArray(value.tags) && value.tags.length ? value.tags.join(', ') : '（无）'));
+      return parts.join('\n');
+    }
+    if (type === 'history') {
+      const parts = [];
+      parts.push('标题：' + (value.title || ''));
+      parts.push('URL：' + (value.url || ''));
+      if (value.visitedAt) {
+        try { parts.push('时间：' + new Date(value.visitedAt).toLocaleString()); } catch (e) {}
+      }
+      return parts.join('\n');
+    }
+    if (type === 'settings') {
+      const parts = [];
+      parts.push('语音：' + (value.voiceName || '默认'));
+      parts.push('语速：' + (value.rate !== undefined ? value.rate : 1));
+      parts.push('段落字数：' + (value.blockSize !== undefined ? value.blockSize : 80));
+      parts.push('滚动偏移：' + (value.scrollRatio !== undefined ? value.scrollRatio : 0.35));
+      return parts.join('\n');
+    }
+    try { return JSON.stringify(value).substring(0, 200); } catch (e) { return String(value); }
   }
 
   function renderConflicts() {
@@ -1076,13 +1160,96 @@
       if (!list || !list.length) {
         conflictsList.innerHTML = '<div class="conflict-empty">暂无冲突记录</div>';
         if (conflictsSummary) conflictsSummary.textContent = '无未处理冲突';
+        if (syncConflictsCount) syncConflictsCount.textContent = '0';
         return;
       }
-      let totalUnresolved = 0;
-      list.forEach(e => (e.items || []).forEach(it => { if (!it.resolved) totalUnresolved += 1; }));
-      if (conflictsSummary) conflictsSummary.textContent = totalUnresolved > 0 ? '共 ' + totalUnresolved + ' 项未处理' : '全部已处理';
-      conflictsList.innerHTML = '<div class="conflict-empty" style="padding:24px 16px;">冲突详情界面将在下一批完成（当前共 ' + totalUnresolved + ' 项未处理）</div>';
+      let totalUnresolved = 0, totalItems = 0;
+      list.forEach(e => (e.items || []).forEach(it => { totalItems += 1; if (!it.resolved) totalUnresolved += 1; }));
+      if (conflictsSummary) conflictsSummary.textContent = totalUnresolved > 0 ? '共 ' + totalUnresolved + ' 项未处理（全部 ' + totalItems + ' 项）' : '全部已处理（' + totalItems + ' 项）';
       if (syncConflictsCount) syncConflictsCount.textContent = String(totalUnresolved);
+      conflictsList.innerHTML = '';
+      const srcMap = { file: '文件', clip: '剪贴板', webdav: 'WebDAV', lan: '局域网', manual: '手动' };
+      list.forEach((entry) => {
+        const entryEl = document.createElement('div');
+        entryEl.className = 'conflict-entry';
+        const header = document.createElement('div');
+        header.className = 'conflict-entry-header';
+        const sourceLabel = document.createElement('span');
+        sourceLabel.className = 'conflict-source';
+        sourceLabel.textContent = '来源：' + (srcMap[entry.source] || entry.source || '未知');
+        const timeLabel = document.createElement('span');
+        timeLabel.textContent = formatRelativeTime(entry.createdAt);
+        header.appendChild(sourceLabel);
+        header.appendChild(timeLabel);
+        entryEl.appendChild(header);
+        const items = Array.isArray(entry.items) ? entry.items : [];
+        items.forEach((it) => {
+          const itemEl = document.createElement('div');
+          itemEl.className = 'conflict-item' + (it.resolved ? ' resolved' : '');
+          const reason = document.createElement('div');
+          reason.className = 'conflict-reason';
+          reason.textContent = '差异：' + (it.reason || '未知');
+          itemEl.appendChild(reason);
+          const keyEl = document.createElement('div');
+          keyEl.className = 'conflict-key';
+          keyEl.textContent = it.type === 'settings' ? 'TTS 设置' : (it.key || '');
+          itemEl.appendChild(keyEl);
+          const compare = document.createElement('div');
+          compare.className = 'conflict-compare';
+          const localSide = document.createElement('div');
+          localSide.className = 'conflict-side';
+          const localLabel = document.createElement('div');
+          localLabel.className = 'side-label';
+          localLabel.textContent = '本地' + (it.resolved === 'local' ? ' ✓' : '');
+          const localVal = document.createElement('div');
+          localVal.style.whiteSpace = 'pre-wrap';
+          localVal.textContent = formatConflictSide(it.type, it.local);
+          localSide.appendChild(localLabel);
+          localSide.appendChild(localVal);
+          compare.appendChild(localSide);
+          const remoteSide = document.createElement('div');
+          remoteSide.className = 'conflict-side';
+          const remoteLabel = document.createElement('div');
+          remoteLabel.className = 'side-label';
+          remoteLabel.textContent = '远程' + (it.resolved === 'remote' ? ' ✓' : '');
+          const remoteVal = document.createElement('div');
+          remoteVal.style.whiteSpace = 'pre-wrap';
+          remoteVal.textContent = formatConflictSide(it.type, it.remote);
+          remoteSide.appendChild(remoteLabel);
+          remoteSide.appendChild(remoteVal);
+          compare.appendChild(remoteSide);
+          itemEl.appendChild(compare);
+          const actions = document.createElement('div');
+          actions.className = 'conflict-actions';
+          const btnLocal = document.createElement('button');
+          btnLocal.textContent = '以本地为准';
+          if (it.resolved === 'local') btnLocal.classList.add('chosen');
+          btnLocal.addEventListener('click', () => {
+            if (it.resolved === 'local') return;
+            shell.resolveConflictItem(entry.id, it.id, 'local').then(() => {
+              renderConflicts();
+              updateSyncConflictsCount();
+            }).catch(() => {});
+          });
+          const btnRemote = document.createElement('button');
+          btnRemote.textContent = '以远程为准';
+          if (it.resolved === 'remote') btnRemote.classList.add('chosen');
+          btnRemote.addEventListener('click', () => {
+            if (it.resolved === 'remote') return;
+            shell.resolveConflictItem(entry.id, it.id, 'remote').then(() => {
+              renderConflicts();
+              updateSyncConflictsCount();
+              renderBookmarks();
+              updateBookmarkButtonState();
+            }).catch(() => {});
+          });
+          actions.appendChild(btnLocal);
+          actions.appendChild(btnRemote);
+          itemEl.appendChild(actions);
+          entryEl.appendChild(itemEl);
+        });
+        conflictsList.appendChild(entryEl);
+      });
     }).catch(() => {
       conflictsList.innerHTML = '<div class="conflict-empty">读取失败</div>';
     });
