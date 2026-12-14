@@ -40,6 +40,7 @@ contextBridge.exposeInMainWorld('browserShell', {
   applySyncImport: (payload, mode, source) => ipcRenderer.invoke('sync:apply-import', payload, mode, source),
   getConflicts: () => ipcRenderer.invoke('sync:get-conflicts'),
   clearConflicts: () => ipcRenderer.invoke('sync:clear-conflicts'),
+  pruneResolvedConflicts: () => ipcRenderer.invoke('sync:prune-resolved'),
   resolveConflictItem: (conflictId, itemId, choice) => ipcRenderer.invoke('sync:resolve-conflict-item', conflictId, itemId, choice),
 
   // 开发者工具
