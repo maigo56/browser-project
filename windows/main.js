@@ -397,6 +397,21 @@ function readConflicts() {
 }
 function writeConflicts(arr) { return writeJsonSafe(conflictsPath, arr); }
 
+function pruneResolvedConflicts() {
+  const list = readConflicts();
+  const result = [];
+  for (const entry of list) {
+    const items = Array.isArray(entry.items) ? entry.items : [];
+    const remaining = items.filter(it => !it.resolved);
+    if (remaining.length > 0) {
+      entry.items = remaining;
+      result.push(entry);
+    }
+  }
+  writeConflicts(result);
+  return result;
+}
+
 function compareBookmark(local, remote) {
   const l = { title: local.title || '', parentId: local.parentId || '', tags: Array.isArray(local.tags) ? local.tags.slice().sort() : [] };
   const r = { title: remote.title || '', parentId: remote.parentId || '', tags: Array.isArray(remote.tags) ? remote.tags.slice().sort() : [] };
@@ -1229,6 +1244,7 @@ ipcMain.handle('sync:apply-import', (e, payload, mode, source) => {
 });
 ipcMain.handle('sync:get-conflicts', () => readConflicts());
 ipcMain.handle('sync:clear-conflicts', () => { writeConflicts([]); return []; });
+ipcMain.handle('sync:prune-resolved', () => pruneResolvedConflicts());
 ipcMain.handle('sync:resolve-conflict-item', (e, conflictId, itemId, choice) => {
   const list = readConflicts();
   const entry = list.find(c => c.id === conflictId);
