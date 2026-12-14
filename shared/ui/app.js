@@ -1031,7 +1031,6 @@
       closePanel();
       return;
     }
-    closePanel();
     if (r && r.ok) {
       const stats = r.stats || {};
       const conflicts = Array.isArray(r.conflicts) ? r.conflicts.length : 0;
@@ -1043,8 +1042,13 @@
       renderBookmarks();
       updateBookmarkButtonState();
       if (typeof updateSyncConflictsCount === 'function') updateSyncConflictsCount();
+      await closePanel();
+      if (conflicts > 0) {
+        await openPanel('conflicts', 'sync');
+      }
     } else {
       toast('导入失败：' + ((r && r.error) || '未知错误'), 3000);
+      await closePanel();
     }
   }
 
