@@ -1042,6 +1042,7 @@
       toast(msg, 4500);
       renderBookmarks();
       updateBookmarkButtonState();
+      if (typeof updateSyncConflictsCount === 'function') updateSyncConflictsCount();
     } else {
       toast('导入失败：' + ((r && r.error) || '未知错误'), 3000);
     }
