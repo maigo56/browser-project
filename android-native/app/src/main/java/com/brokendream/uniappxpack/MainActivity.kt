@@ -1040,6 +1040,27 @@ class MainActivity : Activity() {
         prefs.edit().putString("conflicts", arr.toString()).apply()
     }
 
+    private fun pruneResolvedConflicts(): JSONArray {
+        val list = readConflicts()
+        val result = JSONArray()
+        for (i in 0 until list.length()) {
+            val entry = list.optJSONObject(i) ?: continue
+            val items = entry.optJSONArray("items") ?: JSONArray()
+            val remaining = JSONArray()
+            for (j in 0 until items.length()) {
+                val it = items.optJSONObject(j) ?: continue
+                val resolved = if (it.isNull("resolved")) "" else it.optString("resolved", "")
+                if (resolved != "local" && resolved != "remote") remaining.put(it)
+            }
+            if (remaining.length() > 0) {
+                entry.put("items", remaining)
+                result.put(entry)
+            }
+        }
+        writeConflicts(result)
+        return result
+    }
+
     private fun readSettings(): JSONObject {
         val s = prefs.getString("settings", "{}") ?: "{}"
         return try { JSONObject(s) } catch (e: Exception) { JSONObject() }
@@ -1738,6 +1759,15 @@ class MainActivity : Activity() {
         fun syncClearConflicts(): String {
             writeConflicts(JSONArray())
             return "[]"
+        }
+
+        @JavascriptInterface
+        fun syncPruneResolvedConflicts(): String {
+            return try {
+                pruneResolvedConflicts().toString()
+            } catch (e: Exception) {
+                "[]"
+            }
         }
 
         @JavascriptInterface
