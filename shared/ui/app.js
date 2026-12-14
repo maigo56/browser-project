@@ -45,6 +45,7 @@
     getConflicts: () => Promise.resolve([]),
     clearConflicts: () => Promise.resolve([]),
     resolveConflictItem: () => Promise.resolve([]),
+    pruneResolvedConflicts: () => Promise.resolve([]),
     openDevTools: () => Promise.resolve({ ok: false, error: '当前平台不支持' })
   };
   function buildAndroidShell(bridge) {
@@ -203,6 +204,9 @@
       },
       resolveConflictItem: (conflictId, itemId, choice) => {
         try { return Promise.resolve(parseTabs(bridge.syncResolveConflictItem(conflictId, itemId, choice))); } catch (e) { return Promise.resolve([]); }
+      },
+      pruneResolvedConflicts: () => {
+        try { return Promise.resolve(parseTabs(bridge.syncPruneResolvedConflicts())); } catch (e) { return Promise.resolve([]); }
       },
       goBack: () => { bridge.goBack(); return Promise.resolve(); },
       goForward: () => { bridge.goForward(); return Promise.resolve(); },
@@ -647,6 +651,7 @@
 
   async function closePanel() {
     if (panelOpen === null) return;
+    const closingName = panelOpen;
     if (panelReturnTo) {
       if (panelReturnToStack.length > 0) {
         const top = panelReturnToStack.pop();
@@ -685,6 +690,9 @@
       }
       if (prev === 'bookmark-edit') renderBookmarkEdit(_ov);
       syncUiHeight();
+      if (closingName === 'conflicts' && typeof shell.pruneResolvedConflicts === 'function') {
+        try { await shell.pruneResolvedConflicts(); } catch (e) {}
+      }
       return;
     }
     panelOpen = null;
@@ -707,6 +715,9 @@
     if (importModePanel) importModePanel.classList.add('hidden');
     if (conflictsPanel) conflictsPanel.classList.add('hidden');
     promptCallback = null;
+    if (closingName === 'conflicts' && typeof shell.pruneResolvedConflicts === 'function') {
+      try { await shell.pruneResolvedConflicts(); } catch (e) {}
+    }
     syncUiHeight();
   }
 
@@ -1123,14 +1134,39 @@
     }).catch(() => {});
   }
 
-  function formatConflictSide(type, value) {
+  function buildConflictFolderMap(list) {
+    const byId = new Map();
+    for (const x of (list || [])) byId.set(x.id, x);
+    const pathMap = {};
+    for (const x of (list || [])) {
+      if (x.type !== 'folder') continue;
+      const parts = [];
+      let cur = x;
+      let safety = 0;
+      while (cur && cur.id && safety < 50) {
+        parts.unshift(cur.name || '文件夹');
+        cur = cur.parentId ? byId.get(cur.parentId) : null;
+        safety++;
+      }
+      pathMap[x.id] = parts.join(' / ');
+    }
+    return pathMap;
+  }
+
+  function formatConflictSide(type, value, folderMap) {
     if (value === null || value === undefined) return '（空）';
     if (typeof value !== 'object') return String(value);
     if (type === 'bookmark') {
       const parts = [];
       parts.push('标题：' + (value.title || ''));
       parts.push('URL：' + (value.url || ''));
-      parts.push('父级：' + (value.parentId || '根目录'));
+      const pid = value.parentId || '';
+      let parentLabel = '根目录';
+      if (pid) {
+        const path = (folderMap && folderMap[pid]) || null;
+        parentLabel = path ? path : (pid + '（未找到）');
+      }
+      parts.push('父级：' + parentLabel);
       parts.push('标签：' + (Array.isArray(value.tags) && value.tags.length ? value.tags.join(', ') : '（无）'));
       return parts.join('\n');
     }
@@ -1161,7 +1197,10 @@
       if (conflictsSummary) conflictsSummary.textContent = '当前平台不支持';
       return;
     }
-    shell.getConflicts().then((list) => {
+    const pConflicts = shell.getConflicts().catch(() => []);
+    const pTree = (typeof shell.getBookmarksTree === 'function') ? shell.getBookmarksTree().catch(() => []) : Promise.resolve([]);
+    Promise.all([pConflicts, pTree]).then(([list, tree]) => {
+      const folderMap = buildConflictFolderMap(tree || []);
       if (!list || !list.length) {
         conflictsList.innerHTML = '<div class="conflict-empty">暂无冲突记录</div>';
         if (conflictsSummary) conflictsSummary.textContent = '无未处理冲突';
@@ -1170,7 +1209,7 @@
       }
       let totalUnresolved = 0, totalItems = 0;
       list.forEach(e => (e.items || []).forEach(it => { totalItems += 1; if (!it.resolved) totalUnresolved += 1; }));
-      if (conflictsSummary) conflictsSummary.textContent = totalUnresolved > 0 ? '共 ' + totalUnresolved + ' 项未处理（全部 ' + totalItems + ' 项）' : '全部已处理（' + totalItems + ' 项）';
+      if (conflictsSummary) conflictsSummary.textContent = totalUnresolved > 0 ? '未处理 ' + totalUnresolved + ' 项' : '全部已处理';
       if (syncConflictsCount) syncConflictsCount.textContent = String(totalUnresolved);
       conflictsList.innerHTML = '';
       const srcMap = { file: '文件', clip: '剪贴板', webdav: 'WebDAV', lan: '局域网', manual: '手动' };
@@ -1208,7 +1247,7 @@
           localLabel.textContent = '本地' + (it.resolved === 'local' ? ' ✓' : '');
           const localVal = document.createElement('div');
           localVal.style.whiteSpace = 'pre-wrap';
-          localVal.textContent = formatConflictSide(it.type, it.local);
+          localVal.textContent = formatConflictSide(it.type, it.local, folderMap);
           localSide.appendChild(localLabel);
           localSide.appendChild(localVal);
           compare.appendChild(localSide);
@@ -1219,7 +1258,7 @@
           remoteLabel.textContent = '远程' + (it.resolved === 'remote' ? ' ✓' : '');
           const remoteVal = document.createElement('div');
           remoteVal.style.whiteSpace = 'pre-wrap';
-          remoteVal.textContent = formatConflictSide(it.type, it.remote);
+          remoteVal.textContent = formatConflictSide(it.type, it.remote, folderMap);
           remoteSide.appendChild(remoteLabel);
           remoteSide.appendChild(remoteVal);
           compare.appendChild(remoteSide);
