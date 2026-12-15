@@ -46,6 +46,15 @@ contextBridge.exposeInMainWorld('browserShell', {
   // 开发者工具
   openDevTools: () => ipcRenderer.invoke('devtools:open'),
 
+  // 网页右键菜单
+  onWebContextMenu: (callback) => {
+    if (typeof callback !== 'function') return () => {};
+    const listener = (_event, info) => callback(info);
+    ipcRenderer.on('web-context-menu', listener);
+    return () => ipcRenderer.removeListener('web-context-menu', listener);
+  },
+  contextOpenNewTab: (url) => ipcRenderer.invoke('web:context-open-new-tab', url),
+
   // ── 导航控制 ──
   goBack: () => ipcRenderer.invoke('tab:go-back'),
   goForward: () => ipcRenderer.invoke('tab:go-forward'),
