@@ -202,6 +202,12 @@
   .popup-menu-back:hover { background: #e8f1fb; }
   .popup-menu-title { flex: 1; text-align: center; font-size: 13px; font-weight: 600; color: #333; }
 
+  /* 网页右键/长按菜单 */
+  #web-context-menu { position: fixed; min-width: 150px; background: #fff; border: 1px solid #d5d8dc; border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,0.2); z-index: 99999; padding: 4px 0; }
+  #web-context-menu.hidden { display: none; }
+  .web-context-menu-item { padding: 9px 14px; font-size: 13px; color: #222; cursor: pointer; user-select: none; white-space: nowrap; }
+  .web-context-menu-item:hover { background: #f0f5f9; }
+
   /* 标签列表 */
   .tab-item { display: flex; align-items: center; padding: 10px 16px; gap: 8px; cursor: pointer; border-bottom: 1px solid #f5f5f5; }
   .tab-item:hover { background: #f5f6f7; }
@@ -615,6 +621,7 @@
     </div>
   </div>
 
+  <div id="web-context-menu" class="hidden"></div>
   <div id="menu-popup" class="popup-menu hidden"></div>
   <div id="history-popup" class="popup-menu hidden"></div>
 
