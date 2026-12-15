@@ -1024,6 +1024,11 @@ function createTab(url, options) {
     return { action: 'deny' };
   });
 
+  view.webContents.on('context-menu', (e, params) => {
+    if (!params.linkURL) return;
+    sendToUi('web-context-menu', { linkURL: params.linkURL, x: params.x, y: params.y });
+  });
+
   view.webContents.on('page-title-updated', (e, title) => {
     if (tab.pendingUrl && !title) return;
     tab.title = title || tab.title;
@@ -1446,6 +1451,11 @@ ipcMain.on('download:blocked', (event, info) => {
   if (tab && tab.id === activeTabId) {
     sendToUi('download:blocked', info || {});
   }
+});
+ipcMain.handle('web:context-open-new-tab', (e, url) => {
+  if (typeof url !== 'string' || !url.trim()) return { ok: false };
+  const id = createTab(url);
+  return { ok: true, id };
 });
 ipcMain.handle('devtools:open', () => {
   const tab = tabs.find(t => t.id === activeTabId);
