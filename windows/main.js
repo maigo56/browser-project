@@ -423,6 +423,146 @@ function buildSyncJson() {
   return JSON.stringify(collectSyncPayload(), null, 2);
 }
 
+// ── WebDAV 客户端 ──
+function buildWebdavUrl(cfg, suffix) {
+  let base = (cfg.url || '').trim();
+  if (!base) return '';
+  if (!base.endsWith('/')) base += '/';
+  let dir = (cfg.remoteDir || 'portablebrowser/').trim();
+  while (dir.startsWith('/')) dir = dir.substring(1);
+  if (dir && !dir.endsWith('/')) dir += '/';
+  const s = (suffix || '').replace(/^\/+/, '');
+  return base + dir + s;
+}
+
+function webdavRequest(cfg, method, fullUrl, body, extraHeaders) {
+  return new Promise((resolve) => {
+    try {
+      const u = new URL(fullUrl);
+      const isHttps = u.protocol === 'https:';
+      const lib = isHttps ? require('https') : require('http');
+      const auth = 'Basic ' + Buffer.from((cfg.username || '') + ':' + (cfg.password || '')).toString('base64');
+      const headers = Object.assign({
+        'Authorization': auth,
+        'User-Agent': 'PortableBrowser/0.4'
+      }, extraHeaders || {});
+      if (body) headers['Content-Length'] = Buffer.byteLength(body);
+      const options = {
+        method: method,
+        hostname: u.hostname,
+        port: u.port || (isHttps ? 443 : 80),
+        path: u.pathname + (u.search || ''),
+        headers: headers,
+        timeout: 15000
+      };
+      const req = lib.request(options, (res) => {
+        const chunks = [];
+        res.on('data', (c) => chunks.push(c));
+        res.on('end', () => {
+          const text = Buffer.concat(chunks).toString('utf8');
+          resolve({ ok: res.statusCode >= 200 && res.statusCode < 300, status: res.statusCode, body: text });
+        });
+      });
+      req.on('timeout', () => {
+        try { req.destroy(); } catch (e) {}
+        resolve({ ok: false, status: 0, error: '请求超时' });
+      });
+      req.on('error', (e) => {
+        resolve({ ok: false, status: 0, error: e.message || String(e) });
+      });
+      if (body) req.write(body);
+      req.end();
+    } catch (e) {
+      resolve({ ok: false, status: 0, error: e.message || String(e) });
+    }
+  });
+}
+
+async function webdavEnsureDir(cfg, suffix) {
+  const url = buildWebdavUrl(cfg, suffix);
+  if (!url) return { ok: false, error: '未配置 WebDAV' };
+  const r = await webdavRequest(cfg, 'MKCOL', url);
+  if (r.ok || r.status === 405 || r.status === 301 || r.status === 409) return { ok: true };
+  return { ok: false, error: '无法创建目录（HTTP ' + r.status + '）：' + (r.error || '') };
+}
+
+async function webdavTestConnection(cfg) {
+  if (!cfg.url) return { ok: false, error: '未配置服务器地址' };
+  const baseUrl = cfg.url.endsWith('/') ? cfg.url : cfg.url + '/';
+  const r = await webdavRequest(cfg, 'PROPFIND', baseUrl, '', { 'Depth': '0' });
+  if (r.ok) return { ok: true };
+  if (r.status === 401 || r.status === 403) return { ok: false, error: '认证失败（用户名或密码错误）' };
+  if (r.status === 404) return { ok: false, error: '路径不存在（404）' };
+  return { ok: false, error: '连接失败（HTTP ' + r.status + '）：' + (r.error || '') };
+}
+
+async function webdavUpload(cfg) {
+  if (!cfg.url) return { ok: false, error: '未配置 WebDAV' };
+  const d = getOrCreateDevice();
+  const dir1 = await webdavEnsureDir(cfg, '');
+  if (!dir1.ok) return dir1;
+  const dir2 = await webdavEnsureDir(cfg, 'devices/');
+  if (!dir2.ok) return dir2;
+  const fileName = (d.deviceId || 'unknown') + '.json';
+  const payload = collectSyncPayload();
+  const body = JSON.stringify(payload, null, 2);
+  const url = buildWebdavUrl(cfg, 'devices/' + fileName);
+  const r = await webdavRequest(cfg, 'PUT', url, body, { 'Content-Type': 'application/json' });
+  if (r.ok) return { ok: true, url: url, deviceId: d.deviceId };
+  return { ok: false, error: '上传失败（HTTP ' + r.status + '）：' + (r.error || '') };
+}
+
+async function webdavListDevices(cfg) {
+  if (!cfg.url) return { ok: false, error: '未配置 WebDAV' };
+  const url = buildWebdavUrl(cfg, 'devices/');
+  const r = await webdavRequest(cfg, 'PROPFIND', url, '', { 'Depth': '1' });
+  if (!r.ok) return { ok: false, error: '列目录失败（HTTP ' + r.status + '）：' + (r.error || '') };
+  const list = [];
+  const re = /<(?:[a-zA-Z0-9]+:)?href>([^<]+)<\/(?:[a-zA-Z0-9]+:)?href>/g;
+  let m;
+  while ((m = re.exec(r.body)) !== null) {
+    const href = m[1];
+    if (!href.endsWith('.json')) continue;
+    const name = decodeURIComponent((href.split('/').pop()) || '');
+    const deviceId = name.substring(0, name.length - 5);
+    if (!deviceId) continue;
+    const self = getOrCreateDevice();
+    if (deviceId === self.deviceId) continue;
+    list.push({ deviceId: deviceId, fileName: name, href: href });
+  }
+  return { ok: true, devices: list };
+}
+
+async function webdavPullDevice(cfg, deviceId) {
+  if (!cfg.url) return { ok: false, error: '未配置 WebDAV' };
+  if (!deviceId) return { ok: false, error: '设备 ID 为空' };
+  const url = buildWebdavUrl(cfg, 'devices/' + deviceId + '.json');
+  const r = await webdavRequest(cfg, 'GET', url, '', {});
+  if (!r.ok) return { ok: false, error: '下载失败（HTTP ' + r.status + '）：' + (r.error || '') };
+  try {
+    const payload = JSON.parse(r.body);
+    return { ok: true, payload: payload };
+  } catch (e) {
+    return { ok: false, error: '解析失败：' + (e.message || String(e)) };
+  }
+}
+
+async function performWebdavUpload(manual) {
+  const cfg = readWebdavConfig();
+  if (!cfg.url) return { ok: false, error: '未配置 WebDAV' };
+  const r = await webdavUpload(cfg);
+  if (!manual && !r.ok) console.warn('[webdav auto] upload failed:', r.error);
+  return r;
+}
+
+function performWebdavUploadSync() {
+  const cfg = readWebdavConfig();
+  if (!cfg.url) return;
+  webdavUpload(cfg).then(r => {
+    if (!r.ok) console.warn('[webdav exit] upload failed:', r.error);
+  }).catch(e => console.warn('[webdav exit] upload error:', e));
+}
+
 const conflictsPath = path.join(userDataDir, 'conflicts.json');
 
 function readConflicts() {
@@ -1288,6 +1428,12 @@ ipcMain.handle('sync:apply-import', (e, payload, mode, source) => {
 ipcMain.handle('sync:get-conflicts', () => readConflicts());
 ipcMain.handle('sync:clear-conflicts', () => { writeConflicts([]); return []; });
 ipcMain.handle('sync:prune-resolved', () => pruneResolvedConflicts());
+
+// ── IPC：WebDAV ──
+ipcMain.handle('webdav:test', () => webdavTestConnection(readWebdavConfig()));
+ipcMain.handle('webdav:upload', () => webdavUpload(readWebdavConfig()));
+ipcMain.handle('webdav:list-devices', () => webdavListDevices(readWebdavConfig()));
+ipcMain.handle('webdav:pull', (e, deviceId) => webdavPullDevice(readWebdavConfig(), deviceId));
 ipcMain.handle('sync:resolve-conflict-item', (e, conflictId, itemId, choice) => {
   const list = readConflicts();
   const entry = list.find(c => c.id === conflictId);
