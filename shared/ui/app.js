@@ -216,6 +216,13 @@
       isFloatActive: () => { try { return !!bridge.isFloatActive(); } catch (e) { return false; } },
       onFloatState: sub('floatState'),
       onFloatError: sub('floatError'),
+      onWebContextMenu: (cb) => {
+        window.__androidWebContextMenu = function (url, x, y) {
+          if (typeof cb === 'function') { try { cb({ linkURL: url, x: x, y: y }); } catch (e) {} }
+        };
+        return () => { window.__androidWebContextMenu = null; };
+      },
+      contextOpenNewTab: (url) => { try { return Promise.resolve({ ok: true, id: bridge.contextOpenNewTab(url || '') }); } catch (e) { return Promise.resolve({ ok: false }); } },
       getBookmarks: () => { try { return Promise.resolve(parseTabs(bridge.getBookmarks())); } catch (e) { return Promise.resolve([]); } },
       addBookmark: (bm) => { try { return Promise.resolve(parseTabs(bridge.addBookmark(bm.title || '', bm.url || ''))); } catch (e) { return Promise.resolve([]); } },
       removeBookmark: (idx) => { try { return Promise.resolve(parseTabs(bridge.removeBookmark(idx))); } catch (e) { return Promise.resolve([]); } },
@@ -2340,6 +2347,68 @@
 
   const menuPopup = document.getElementById('menu-popup');
   const historyPopup = document.getElementById('history-popup');
+  const webContextMenu = document.getElementById('web-context-menu');
+  let webContextLink = '';
+
+  function closeWebContextMenu() {
+    if (webContextMenu) webContextMenu.classList.add('hidden');
+    webContextLink = '';
+  }
+
+  function showWebContextMenu(info) {
+    if (!webContextMenu || !info || !info.linkURL) return;
+    webContextLink = info.linkURL;
+    webContextMenu.innerHTML = '';
+    const item = document.createElement('div');
+    item.className = 'web-context-menu-item';
+    item.textContent = '新标签页打开链接';
+    item.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const url = webContextLink;
+      closeWebContextMenu();
+      if (url && typeof shell.contextOpenNewTab === 'function') {
+        shell.contextOpenNewTab(url).catch(() => {});
+      } else if (url && typeof shell.createTab === 'function') {
+        shell.createTab(url).catch(() => {});
+      }
+    });
+    webContextMenu.appendChild(item);
+    webContextMenu.classList.remove('hidden');
+    const winW = window.innerWidth;
+    const winH = window.innerHeight;
+    const pr = webContextMenu.getBoundingClientRect();
+    const isAndroid = document.body.classList.contains('android');
+    let cx = info.x || 0;
+    let cy = info.y || 0;
+    if (isAndroid) {
+      cx = winW / 2;
+      cy = winH / 2;
+    }
+    let left = cx;
+    let top = cy;
+    if (left + pr.width > winW - 8) left = winW - pr.width - 8;
+    if (left < 8) left = 8;
+    if (top + pr.height > winH - 8) top = cy - pr.height - 4;
+    if (top < 8) top = 8;
+    webContextMenu.style.left = left + 'px';
+    webContextMenu.style.top = top + 'px';
+  }
+
+  if (typeof shell.onWebContextMenu === 'function') {
+    shell.onWebContextMenu(showWebContextMenu);
+  }
+
+  document.addEventListener('mousedown', (e) => {
+    if (webContextMenu && !webContextMenu.classList.contains('hidden') && !webContextMenu.contains(e.target)) {
+      closeWebContextMenu();
+    }
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && webContextMenu && !webContextMenu.classList.contains('hidden')) {
+      closeWebContextMenu();
+    }
+  });
 
   function getMenuAnchor() {
     const isAndroid = document.body.classList.contains('android');
