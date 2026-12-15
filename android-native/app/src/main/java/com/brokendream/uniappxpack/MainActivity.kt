@@ -1075,13 +1075,45 @@ class MainActivity : Activity() {
         val s = prefs.getString("bookmarks", "[]") ?: "[]"
         return try {
             val arr = JSONArray(s)
-            if (arr.length() > 0) {
-                val first = arr.optJSONObject(0)
-                if (first != null && !first.has("type")) return JSONArray()
-            }
+            if (arr.length() == 0) return arr
             scanBookmarkIds(arr)
+            var needsUpgrade = false
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                if (!o.has("type")) { needsUpgrade = true; break }
+            }
+            if (needsUpgrade) {
+                Log.w("BrowserBridge", "[readBookmarks] upgrading " + arr.length() + " items (some without type)")
+                try {
+                    val ts = java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(java.util.Date())
+                    prefs.edit().putString("bookmarks_pre_upgrade_" + ts, s).apply()
+                } catch (e: Exception) {}
+                val newArr = JSONArray()
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    if (!o.has("type")) {
+                        val entry = JSONObject()
+                        entry.put("type", "bookmark")
+                        entry.put("id", "b_" + (nextBookmarkId++))
+                        entry.put("title", o.optString("title", o.optString("url", "")))
+                        entry.put("url", o.optString("url", ""))
+                        entry.put("parentId", JSONObject.NULL)
+                        entry.put("tags", JSONArray())
+                        val addedAt = if (o.has("addedAt")) o.optLong("addedAt", System.currentTimeMillis()) else System.currentTimeMillis()
+                        entry.put("addedAt", addedAt)
+                        newArr.put(entry)
+                    } else {
+                        newArr.put(o)
+                    }
+                }
+                writeBookmarks(newArr)
+                return newArr
+            }
             arr
-        } catch (e: Exception) { JSONArray() }
+        } catch (e: Exception) {
+            Log.e("BrowserBridge", "[readBookmarks] parse failed: " + e.message, e)
+            JSONArray()
+        }
     }
 
     private fun scanBookmarkIds(arr: JSONArray) {
@@ -1318,6 +1350,7 @@ class MainActivity : Activity() {
             val prevStr = prefs.getString("bookmarks", "[]") ?: "[]"
             try { prevCount = JSONArray(prevStr).length() } catch (e: Exception) {}
             val nextCount = arr.length()
+            Log.d("BrowserBridge", "[writeBookmarks] prev=" + prevCount + " new=" + nextCount)
             if (prevCount >= 5 && nextCount < prevCount / 2) {
                 val ts = java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(java.util.Date())
                 prefs.edit().putString("bookmarks_suspicious_" + ts, prevStr).apply()
