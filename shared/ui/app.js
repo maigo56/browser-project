@@ -2351,8 +2351,20 @@
   let webContextLink = '';
 
   function closeWebContextMenu() {
+    const wasOpen = webContextMenu && !webContextMenu.classList.contains('hidden');
     if (webContextMenu) webContextMenu.classList.add('hidden');
     webContextLink = '';
+    if (wasOpen) {
+      const isAndroid = document.body.classList.contains('android');
+      if (isAndroid) {
+        if (window.AndroidBridge && typeof window.AndroidBridge.setOverlayActive === 'function') {
+          try { window.AndroidBridge.setOverlayActive(panelOpen !== null); } catch (e) {}
+        }
+      } else {
+        const h = panelOpen !== null ? 2000 : BASE_UI_HEIGHT;
+        shell.setUiHeight(h).catch(() => {});
+      }
+    }
   }
 
   function showWebContextMenu(info) {
@@ -2373,25 +2385,37 @@
       }
     });
     webContextMenu.appendChild(item);
-    webContextMenu.classList.remove('hidden');
-    const winW = window.innerWidth;
-    const winH = window.innerHeight;
-    const pr = webContextMenu.getBoundingClientRect();
     const isAndroid = document.body.classList.contains('android');
-    let cx = info.x || 0;
-    let cy = info.y || 0;
     if (isAndroid) {
-      cx = winW / 2;
-      cy = winH / 2;
+      if (window.AndroidBridge && typeof window.AndroidBridge.setOverlayActive === 'function') {
+        try { window.AndroidBridge.setOverlayActive(true); } catch (e) {}
+      }
+    } else {
+      shell.setUiHeight(2000).catch(() => {});
     }
-    let left = cx;
-    let top = cy;
-    if (left + pr.width > winW - 8) left = winW - pr.width - 8;
-    if (left < 8) left = 8;
-    if (top + pr.height > winH - 8) top = cy - pr.height - 4;
-    if (top < 8) top = 8;
-    webContextMenu.style.left = left + 'px';
-    webContextMenu.style.top = top + 'px';
+    webContextMenu.style.visibility = 'hidden';
+    webContextMenu.classList.remove('hidden');
+    const doPosition = () => {
+      const winW = window.innerWidth;
+      const winH = window.innerHeight;
+      const pr = webContextMenu.getBoundingClientRect();
+      let left, top;
+      if (isAndroid) {
+        left = (winW - pr.width) / 2;
+        top = (winH - pr.height) / 2;
+      } else {
+        left = info.x || 0;
+        top = info.y || 0;
+        if (left + pr.width > winW - 8) left = winW - pr.width - 8;
+        if (left < 8) left = 8;
+        if (top + pr.height > winH - 8) top = winH - pr.height - 8;
+        if (top < 8) top = 8;
+      }
+      webContextMenu.style.left = left + 'px';
+      webContextMenu.style.top = top + 'px';
+      webContextMenu.style.visibility = '';
+    };
+    requestAnimationFrame(() => requestAnimationFrame(doPosition));
   }
 
   if (typeof shell.onWebContextMenu === 'function') {
