@@ -1026,7 +1026,7 @@ function createTab(url, options) {
 
   view.webContents.on('context-menu', (e, params) => {
     if (!params.linkURL) return;
-    sendToUi('web-context-menu', { linkURL: params.linkURL, x: params.x, y: params.y });
+    sendToUi('web-context-menu', { linkURL: params.linkURL, x: params.x, y: params.y + TOP_UI_HEIGHT });
   });
 
   view.webContents.on('page-title-updated', (e, title) => {
