@@ -278,9 +278,9 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun createTab(url: String?, deferLoad: Boolean = false, initialTitle: String? = null): Int {
+    private fun createTab(url: String?, deferLoad: Boolean = false, initialTitle: String? = null, background: Boolean = false): Int {
         if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) {
-            runOnUiThread { createTab(url, deferLoad, initialTitle) }
+            runOnUiThread { createTab(url, deferLoad, initialTitle, background) }
             return -1
         }
         val id = nextTabId++
@@ -299,7 +299,7 @@ class MainActivity : Activity() {
         } else {
             wv.loadUrl(url?.takeIf { it.isNotBlank() } ?: "about:blank")
         }
-        if (!deferLoad) switchTab(id)
+        if (!deferLoad && !background) switchTab(id)
         saveTabsState()
         return id
     }
@@ -1867,7 +1867,7 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun contextOpenNewTab(url: String?): Int {
             if (url.isNullOrBlank()) return -1
-            return createTab(url)
+            return createTab(url, background = true)
         }
 
         @JavascriptInterface

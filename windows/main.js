@@ -985,6 +985,7 @@ function attachShortcutHandler(wc) {
 
 function createTab(url, options) {
   const deferLoad = options && options.deferLoad;
+  const background = options && options.background;
   const initialTitle = (options && options.title) || '新标签页';
   // 从无标签状态恢复时，把 uiView 高度收回顶栏，让网页层正常显示
   if (tabs.length === 0) {
@@ -1013,7 +1014,7 @@ function createTab(url, options) {
 
   const tab = { id, view, title: initialTitle, url: deferLoad ? 'about:blank' : (url || ''), pendingUrl: deferLoad ? (url || '') : '' };
   tabs.push(tab);
-  if (deferLoad) { try { view.setVisible(false); } catch (e) {} }
+  if (deferLoad || background) { try { view.setVisible(false); } catch (e) {} }
 
   // 把 target="_blank" 链接和 window.open 拦截为在当前窗口新建标签，
   // 而不是弹出新窗口。action: 'deny' 阻止默认窗口创建。
@@ -1060,7 +1061,7 @@ function createTab(url, options) {
   const target = deferLoad ? 'about:blank' : (url && url.trim() ? url : 'about:blank');
   view.webContents.loadURL(target).catch(() => {});
 
-  if (!deferLoad) switchTab(id);
+  if (!deferLoad && !background) switchTab(id);
   if (!deferLoad) saveTabsState();
   return id;
 }
@@ -1454,7 +1455,7 @@ ipcMain.on('download:blocked', (event, info) => {
 });
 ipcMain.handle('web:context-open-new-tab', (e, url) => {
   if (typeof url !== 'string' || !url.trim()) return { ok: false };
-  const id = createTab(url);
+  const id = createTab(url, { background: true });
   return { ok: true, id };
 });
 ipcMain.handle('devtools:open', () => {
