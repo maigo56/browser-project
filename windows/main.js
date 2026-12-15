@@ -556,6 +556,7 @@ function applySyncPayload(payload, mode, source) {
   const localHistory = loadHistory();
   const localSettings = readSettings();
   if (mode === 'overwrite') {
+    console.log('[import] overwrite mode: bookmarks=' + incomingBookmarks.length + ' history=' + incomingHistory.length);
     writeBookmarks(incomingBookmarks);
     historyCache = incomingHistory.slice();
     scheduleHistoryWrite();
@@ -566,9 +567,11 @@ function applySyncPayload(payload, mode, source) {
       history: incomingHistory.length
     }, conflicts: [] };
   }
+  console.log('[import] merge mode: localBm=' + localBookmarks.length + ' incBm=' + incomingBookmarks.length);
   const bm = mergeBookmarks(localBookmarks, incomingBookmarks);
   const hist = mergeHistory(localHistory, incomingHistory);
   const sett = mergeSettings(localSettings, incomingSettings);
+  console.log('[import] merge result: mergedBm=' + bm.merged.length);
   writeBookmarks(bm.merged);
   historyCache = hist.merged;
   scheduleHistoryWrite();
