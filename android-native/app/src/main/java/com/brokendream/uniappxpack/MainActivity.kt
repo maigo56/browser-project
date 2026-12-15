@@ -239,6 +239,16 @@ class MainActivity : Activity() {
         wv.setDownloadListener { url, userAgent, contentDisposition, mimetype, _ ->
             onDownloadRequested(url, userAgent, contentDisposition, mimetype)
         }
+        wv.setOnLongClickListener { view ->
+            val wv2 = view as WebView
+            val result = wv2.hitTestResult
+            val type = result.type
+            val url = result.extra
+            if (!url.isNullOrBlank() && (type == android.webkit.WebView.HitTestResult.SRC_ANCHOR_TYPE || type == android.webkit.WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE)) {
+                evalUi("window.__androidWebContextMenu && window.__androidWebContextMenu(" + JSONObject.quote(url) + "," + wv2.width / 2 + "," + wv2.height / 2 + ");")
+                true
+            } else false
+        }
         return wv
     }
 
@@ -1852,6 +1862,12 @@ class MainActivity : Activity() {
             }
             writeConflicts(list)
             return list.toString()
+        }
+
+        @JavascriptInterface
+        fun contextOpenNewTab(url: String?): Int {
+            if (url.isNullOrBlank()) return -1
+            return createTab(url)
         }
 
         @JavascriptInterface
