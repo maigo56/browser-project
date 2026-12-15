@@ -2119,6 +2119,7 @@
   }
 
   function renderBookmarks() {
+    console.log('[renderBookmarks] called');
     if (typeof shell.getBookmarksTree !== 'function') {
       shell.getBookmarks().then((list) => renderBookmarkListFallback(list)).catch(() => {
         bookmarkList.innerHTML = '<div class="bm-empty">读取失败</div>';
@@ -2126,6 +2127,7 @@
       return;
     }
     shell.getBookmarksTree().then((list) => {
+      console.log('[renderBookmarks] got list, length=' + (list ? list.length : 'null'));
       bookmarkList.innerHTML = '';
       if (!list || !list.length) {
         const empty = document.createElement('div');
@@ -2143,8 +2145,9 @@
         }
       }
       updateBmManageBar();
-    }).catch(() => {
-      bookmarkList.innerHTML = '<div class="bm-empty">读取失败</div>';
+    }).catch((err) => {
+      console.error('[renderBookmarks] error:', err);
+      bookmarkList.innerHTML = '<div class="bm-empty">读取失败：' + ((err && err.message) || '未知错误') + '</div>';
     });
   }
 
