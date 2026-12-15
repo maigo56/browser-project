@@ -95,10 +95,44 @@ function readBookmarks() {
   try {
     const data = JSON.parse(fs.readFileSync(bookmarksPath, 'utf8'));
     if (!Array.isArray(data)) return [];
-    if (data.length > 0 && !data[0].type) return [];
+    if (data.length === 0) return data;
     scanBookmarkIds(data);
+    let needsUpgrade = false;
+    for (const o of data) {
+      if (!o || typeof o !== 'object') continue;
+      if (!o.type) { needsUpgrade = true; break; }
+    }
+    if (needsUpgrade) {
+      console.warn('[readBookmarks] upgrading ' + data.length + ' items (some without type)');
+      try {
+        const ts = new Date().toISOString().replace(/[:.]/g, '-').substring(0, 19);
+        fs.writeFileSync(bookmarksPath + '.pre_upgrade_' + ts, JSON.stringify(data, null, 2), 'utf8');
+      } catch (e) {}
+      const newArr = [];
+      for (const o of data) {
+        if (!o || typeof o !== 'object') continue;
+        if (!o.type) {
+          newArr.push({
+            type: 'bookmark',
+            id: 'b_' + (nextBookmarkId++),
+            title: o.title || o.url || '',
+            url: o.url || '',
+            parentId: null,
+            tags: [],
+            addedAt: typeof o.addedAt === 'number' ? o.addedAt : Date.now()
+          });
+        } else {
+          newArr.push(o);
+        }
+      }
+      writeBookmarks(newArr);
+      return newArr;
+    }
     return data;
-  } catch (e) { return []; }
+  } catch (e) {
+    console.error('[readBookmarks] parse failed', e);
+    return [];
+  }
 }
 
 function writeBookmarks(list) {
