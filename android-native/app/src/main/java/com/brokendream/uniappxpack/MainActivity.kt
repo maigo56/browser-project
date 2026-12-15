@@ -38,6 +38,8 @@ class MainActivity : Activity() {
     private lateinit var tabContainer: FrameLayout
     private lateinit var uiWebView: WebView
 
+    private var lastTouchX = 0f
+    private var lastTouchY = 0f
     private val topBarHeightDp = 50
     private val bottomDockHeightDp = 56
     private val ttsBarHeightDp = 36
@@ -239,15 +241,42 @@ class MainActivity : Activity() {
         wv.setDownloadListener { url, userAgent, contentDisposition, mimetype, _ ->
             onDownloadRequested(url, userAgent, contentDisposition, mimetype)
         }
+        wv.setOnTouchListener { _, e ->
+            if (e.action == MotionEvent.ACTION_DOWN) {
+                lastTouchX = e.x
+                lastTouchY = e.y
+            }
+            false
+        }
         wv.setOnLongClickListener { view ->
             val wv2 = view as WebView
             val result = wv2.hitTestResult
             val type = result.type
-            val url = result.extra
-            if (!url.isNullOrBlank() && (type == android.webkit.WebView.HitTestResult.SRC_ANCHOR_TYPE || type == android.webkit.WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE)) {
-                evalUi("window.__androidWebContextMenu && window.__androidWebContextMenu(" + JSONObject.quote(url) + "," + wv2.width / 2 + "," + wv2.height / 2 + ");")
-                true
-            } else false
+            when (type) {
+                android.webkit.WebView.HitTestResult.SRC_ANCHOR_TYPE -> {
+                    val url = result.extra
+                    if (!url.isNullOrBlank()) {
+                        evalUi("window.__androidWebContextMenu && window.__androidWebContextMenu(" + JSONObject.quote(url) + "," + wv2.width / 2 + "," + wv2.height / 2 + ");")
+                        true
+                    } else false
+                }
+                android.webkit.WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE -> {
+                    val density = resources.displayMetrics.density
+                    val cssX = lastTouchX / density
+                    val cssY = lastTouchY / density
+                    wv2.evaluateJavascript("(function(){ var el = document.elementFromPoint(" + cssX + ", " + cssY + "); while (el && el.tagName !== 'A') el = el.parentElement; return el ? el.href : ''; })()") { href ->
+                        val cleaned = try {
+                            if (href.isNullOrBlank() || href == "null") ""
+                            else org.json.JSONTokener(href).nextValue() as? String ?: ""
+                        } catch (e: Exception) { "" }
+                        if (cleaned.isNotBlank()) {
+                            evalUi("window.__androidWebContextMenu && window.__androidWebContextMenu(" + JSONObject.quote(cleaned) + "," + wv2.width / 2 + "," + wv2.height / 2 + ");")
+                        }
+                    }
+                    true
+                }
+                else -> false
+            }
         }
         return wv
     }
