@@ -1202,7 +1202,9 @@ class MainActivity : Activity() {
             }
             val d = readDeviceInfo()
             val deviceId = d.optString("deviceId", "unknown")
-            val fileName = "$deviceId.json"
+            val safeName = d.optString("deviceName", "device").replace(Regex("[^a-zA-Z0-9\\u4e00-\\u9fa5_-]"), "_")
+            val safeId = deviceId.take(16)
+            val fileName = "${safeName}__${safeId}.json"
             val payload = collectSyncPayload()
             val body = payload.toString(2)
             val url = buildWebdavUrl(cfg, "devices/$fileName")
@@ -1239,7 +1241,7 @@ class MainActivity : Activity() {
                 return result
             }
             val devices = JSONArray()
-            val self = readDeviceInfo().optString("deviceId", "")
+            val self = readDeviceInfo().optString("deviceId", "").take(16)
             val re = Regex("<(?:[a-zA-Z0-9]+:)?href>([^<]+)</(?:[a-zA-Z0-9]+:)?href>")
             val matches = re.findAll(body)
             val seen = mutableSetOf<String>()
@@ -1248,13 +1250,18 @@ class MainActivity : Activity() {
                 if (!href.endsWith(".json")) continue
                 val name = try { java.net.URLDecoder.decode(href.split("/").lastOrNull() ?: "", "UTF-8") } catch (e: Exception) { href.split("/").lastOrNull() ?: "" }
                 if (!name.endsWith(".json")) continue
-                val deviceId = name.substring(0, name.length - 5)
-                if (deviceId.isEmpty() || deviceId == self || seen.contains(deviceId)) continue
+                val stem = name.substring(0, name.length - 5)
+                val parts = stem.split("__")
+                val deviceName = if (parts.size >= 2) parts[0] else ""
+                val deviceId = if (parts.size >= 2) parts.drop(1).joinToString("__") else stem
+                if (deviceId.isEmpty() || seen.contains(deviceId)) continue
                 seen.add(deviceId)
                 val obj = JSONObject()
                 obj.put("deviceId", deviceId)
+                obj.put("deviceName", if (deviceName.isNotEmpty()) deviceName else deviceId.take(8))
                 obj.put("fileName", name)
                 obj.put("href", href)
+                obj.put("isSelf", deviceId == self)
                 devices.put(obj)
             }
             result.put("ok", true)
@@ -1266,10 +1273,10 @@ class MainActivity : Activity() {
         return result
     }
 
-    private fun webdavPullSync(deviceId: String?): JSONObject {
+    private fun webdavPullSync(deviceId: String?, fileName: String?): JSONObject {
         val result = JSONObject()
         try {
-            if (deviceId.isNullOrBlank()) {
+            if (deviceId.isNullOrBlank() && fileName.isNullOrBlank()) {
                 result.put("ok", false)
                 result.put("error", "设备 ID 为空")
                 return result
@@ -1280,7 +1287,8 @@ class MainActivity : Activity() {
                 result.put("error", "未配置 WebDAV")
                 return result
             }
-            val url = buildWebdavUrl(cfg, "devices/$deviceId.json")
+            val fname = if (!fileName.isNullOrBlank()) fileName else "$deviceId.json"
+            val url = buildWebdavUrl(cfg, "devices/$fname")
             val (ok, status, body) = webdavRequestSync(cfg, "GET", url, null, null)
             if (!ok) {
                 result.put("ok", false)
@@ -2162,12 +2170,12 @@ class MainActivity : Activity() {
         }
 
         @JavascriptInterface
-        fun webdavPull(deviceId: String?): String {
+        fun webdavPull(deviceId: String?, fileName: String?): String {
             val pending = JSONObject()
             pending.put("ok", true)
             pending.put("pending", true)
             Thread {
-                val result = webdavPullSync(deviceId)
+                val result = webdavPullSync(deviceId, fileName)
                 evalUi("window.__androidWebdavResult && window.__androidWebdavResult(" + JSONObject.quote(result.toString()) + ");")
             }.start()
             return pending.toString()
