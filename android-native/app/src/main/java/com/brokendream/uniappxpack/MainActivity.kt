@@ -761,6 +761,26 @@ class MainActivity : Activity() {
         prefs.edit().putString("device", obj.toString()).apply()
     }
 
+    private fun readLanConfig(): JSONObject {
+        val s = prefs.getString("lan_config", "") ?: ""
+        if (s.isBlank()) {
+            val obj = JSONObject()
+            obj.put("autoPush", false)
+            obj.put("serverPort", 18080)
+            return obj
+        }
+        return try { JSONObject(s) } catch (e: Exception) {
+            val obj = JSONObject()
+            obj.put("autoPush", false)
+            obj.put("serverPort", 18080)
+            obj
+        }
+    }
+
+    private fun writeLanConfig(obj: JSONObject) {
+        prefs.edit().putString("lan_config", obj.toString()).apply()
+    }
+
     private fun readDevices(): JSONArray {
         val s = prefs.getString("devices", "[]") ?: "[]"
         return try { JSONArray(s) } catch (e: Exception) { JSONArray() }
@@ -1970,6 +1990,25 @@ class MainActivity : Activity() {
 
         @JavascriptInterface
         fun syncGetDevices(): String = readDevices().toString()
+
+        @JavascriptInterface
+        fun lanGetConfig(): String = readLanConfig().toString()
+
+        @JavascriptInterface
+        fun lanSetConfig(json: String?): String {
+            if (json.isNullOrBlank()) return readLanConfig().toString()
+            try {
+                val input = JSONObject(json)
+                val next = JSONObject()
+                next.put("autoPush", input.optBoolean("autoPush", false))
+                val p = input.optInt("serverPort", 18080)
+                next.put("serverPort", if (p > 0 && p < 65536) p else 18080)
+                writeLanConfig(next)
+                return next.toString()
+            } catch (e: Exception) {
+                return readLanConfig().toString()
+            }
+        }
 
         @JavascriptInterface
         fun syncGetWebdav(): String = readWebdav().toString()
