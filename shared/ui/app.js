@@ -3011,6 +3011,7 @@
       { label: '历史', action: 'history-submenu', arrow: '▸' },
       { label: 'TTS 设置', action: 'settings' },
       { label: '数据同步 / 备份', action: 'sync' },
+      { label: '同步设备', action: 'lan-tabs' },
       { label: '开发者工具', action: 'devtools' },
       { label: '退出', action: 'quit' }
     ];
@@ -3036,6 +3037,7 @@
           if (it.action === 'bookmarks') openPanel('bookmark');
           else if (it.action === 'settings') openPanel('settings');
           else if (it.action === 'sync') openPanel('sync');
+          else if (it.action === 'lan-tabs') openPanel('lan-tabs');
           else if (it.action === 'devtools') {
             if (shell.platform === 'android') {
               toast('安卓端暂不支持开发者工具', 2000);
