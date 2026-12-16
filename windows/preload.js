@@ -41,6 +41,12 @@ contextBridge.exposeInMainWorld('browserShell', {
   getConflicts: () => ipcRenderer.invoke('sync:get-conflicts'),
   clearConflicts: () => ipcRenderer.invoke('sync:clear-conflicts'),
   pruneResolvedConflicts: () => ipcRenderer.invoke('sync:prune-resolved'),
+
+  // WebDAV 云端备份
+  webdavTest: () => ipcRenderer.invoke('webdav:test'),
+  webdavUpload: () => ipcRenderer.invoke('webdav:upload'),
+  webdavListDevices: () => ipcRenderer.invoke('webdav:list-devices'),
+  webdavPull: (deviceId) => ipcRenderer.invoke('webdav:pull', deviceId),
   resolveConflictItem: (conflictId, itemId, choice) => ipcRenderer.invoke('sync:resolve-conflict-item', conflictId, itemId, choice),
 
   // 开发者工具
