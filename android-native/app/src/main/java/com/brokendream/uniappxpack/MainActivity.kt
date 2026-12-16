@@ -1030,6 +1030,231 @@ class MainActivity : Activity() {
         return obj
     }
 
+    // ── 局域网客户端 ──
+    private fun lanHttpRequest(host: String, port: Int, method: String, path: String, body: JSONObject?, token: String?, timeoutMs: Int): JSONObject {
+        val result = JSONObject()
+        try {
+            val client = okhttp3.OkHttpClient.Builder()
+                .connectTimeout(timeoutMs.toLong(), java.util.concurrent.TimeUnit.MILLISECONDS)
+                .readTimeout(timeoutMs.toLong(), java.util.concurrent.TimeUnit.MILLISECONDS)
+                .build()
+            val url = "http://$host:$port$path"
+            val mediaType = try { okhttp3.MediaType.parse("application/json; charset=utf-8") } catch (e: Exception) { null }
+            val bodyStr = body?.toString() ?: ""
+            val reqBody = if (body != null) okhttp3.RequestBody.create(mediaType, bodyStr) else null
+            val builder = okhttp3.Request.Builder()
+                .url(url)
+                .method(method, reqBody)
+                .header("User-Agent", "PortableBrowser/0.4")
+            if (!token.isNullOrBlank()) builder.header("Authorization", "Bearer $token")
+            val response = client.newCall(builder.build()).execute()
+            val status = response.code()
+            val text = try { response.body()?.string() ?: "" } catch (e: Exception) { "" }
+            response.close()
+            val json = try { JSONObject(text) } catch (e: Exception) { null }
+            result.put("ok", status in 200..299)
+            result.put("status", status)
+            if (json != null) result.put("json", json) else result.put("text", text)
+        } catch (e: Exception) {
+            result.put("ok", false)
+            result.put("status", 0)
+            result.put("error", e.message ?: "网络错误")
+        }
+        return result
+    }
+
+    private fun lanPingSync(host: String, port: Int): JSONObject {
+        val result = JSONObject()
+        val r = lanHttpRequest(host, port, "GET", "/ping", null, null, 3000)
+        val json = r.optJSONObject("json")
+        if (r.optBoolean("ok", false) && json != null && json.optBoolean("ok", false)) {
+            result.put("ok", true)
+            result.put("deviceId", json.optString("deviceId", ""))
+            result.put("deviceName", json.optString("deviceName", ""))
+        } else {
+            result.put("ok", false)
+            result.put("error", (json?.optString("error", "")?.takeIf { it.isNotEmpty() }) ?: r.optString("error", "HTTP " + r.optInt("status", 0)))
+        }
+        return result
+    }
+
+    private fun lanConnectSync(host: String, port: Int, token: String): JSONObject {
+        val result = JSONObject()
+        if (host.isBlank() || port < 1 || token.isBlank()) {
+            result.put("ok", false)
+            result.put("error", "缺少 host / port / token")
+            return result
+        }
+        val ping = lanPingSync(host, port)
+        if (!ping.optBoolean("ok", false)) {
+            result.put("ok", false)
+            result.put("error", "无法连接设备：" + ping.optString("error", "未知"))
+            return result
+        }
+        val authBody = JSONObject().put("token", token)
+        val auth = lanHttpRequest(host, port, "POST", "/auth", authBody, null, 3000)
+        val authJson = auth.optJSONObject("json")
+        if (!auth.optBoolean("ok", false) || authJson == null || !authJson.optBoolean("ok", false)) {
+            result.put("ok", false)
+            result.put("error", (authJson?.optString("error", "")?.takeIf { it.isNotEmpty() }) ?: "配对码不正确")
+            return result
+        }
+        val list = readDevices()
+        val newArr = JSONArray()
+        var updated = false
+        for (i in 0 until list.length()) {
+            val d = list.optJSONObject(i) ?: continue
+            if (d.optString("id", "") == ping.optString("deviceId", "")) {
+                val entry = JSONObject()
+                entry.put("id", ping.optString("deviceId", ""))
+                entry.put("name", ping.optString("deviceName", "").ifEmpty { "设备-" + ping.optString("deviceId", "").take(6) })
+                entry.put("host", host)
+                entry.put("port", port)
+                entry.put("token", token)
+                entry.put("lastConnectedAt", System.currentTimeMillis())
+                newArr.put(entry)
+                updated = true
+            } else newArr.put(d)
+        }
+        if (!updated) {
+            val entry = JSONObject()
+            entry.put("id", ping.optString("deviceId", ""))
+            entry.put("name", ping.optString("deviceName", "").ifEmpty { "设备-" + ping.optString("deviceId", "").take(6) })
+            entry.put("host", host)
+            entry.put("port", port)
+            entry.put("token", token)
+            entry.put("lastConnectedAt", System.currentTimeMillis())
+            newArr.put(entry)
+        }
+        writeDevices(newArr)
+        val dev = newArr.optJSONObject(newArr.length() - 1)
+        result.put("ok", true)
+        result.put("device", dev)
+        return result
+    }
+
+    private fun findDevice(deviceId: String): JSONObject? {
+        val list = readDevices()
+        for (i in 0 until list.length()) {
+            val d = list.optJSONObject(i) ?: continue
+            if (d.optString("id", "") == deviceId) return d
+        }
+        return null
+    }
+
+    private fun lanPullDataSync(deviceId: String): JSONObject {
+        val result = JSONObject()
+        val dev = findDevice(deviceId)
+        if (dev == null) { result.put("ok", false); result.put("error", "设备未配对"); return result }
+        val host = dev.optString("host", "")
+        val port = dev.optInt("port", 0)
+        val token = dev.optString("token", "")
+        val r = lanHttpRequest(host, port, "GET", "/data", null, token, 8000)
+        val json = r.optJSONObject("json")
+        if (!r.optBoolean("ok", false) || json == null || !json.optBoolean("ok", false)) {
+            result.put("ok", false)
+            result.put("error", (json?.optString("error", "")?.takeIf { it.isNotEmpty() }) ?: r.optString("error", "HTTP " + r.optInt("status", 0)))
+            return result
+        }
+        result.put("ok", true)
+        result.put("payload", json.optJSONObject("payload"))
+        return result
+    }
+
+    private fun lanPushDataSync(deviceId: String): JSONObject {
+        val result = JSONObject()
+        val dev = findDevice(deviceId)
+        if (dev == null) { result.put("ok", false); result.put("error", "设备未配对"); return result }
+        val host = dev.optString("host", "")
+        val port = dev.optInt("port", 0)
+        val token = dev.optString("token", "")
+        val payload = collectSyncPayload()
+        val r = lanHttpRequest(host, port, "POST", "/data", payload, token, 15000)
+        val json = r.optJSONObject("json")
+        if (!r.optBoolean("ok", false) || json == null || !json.optBoolean("ok", false)) {
+            result.put("ok", false)
+            result.put("error", (json?.optString("error", "")?.takeIf { it.isNotEmpty() }) ?: r.optString("error", "HTTP " + r.optInt("status", 0)))
+            return result
+        }
+        result.put("ok", true)
+        result.put("result", json.opt("result"))
+        return result
+    }
+
+    private fun lanGetTabsSync(deviceId: String): JSONObject {
+        val result = JSONObject()
+        val dev = findDevice(deviceId)
+        if (dev == null) { result.put("ok", false); result.put("error", "设备未配对"); return result }
+        val host = dev.optString("host", "")
+        val port = dev.optInt("port", 0)
+        val token = dev.optString("token", "")
+        val r = lanHttpRequest(host, port, "GET", "/tabs", null, token, 5000)
+        val json = r.optJSONObject("json")
+        if (!r.optBoolean("ok", false) || json == null || !json.optBoolean("ok", false)) {
+            result.put("ok", false)
+            result.put("error", (json?.optString("error", "")?.takeIf { it.isNotEmpty() }) ?: r.optString("error", "HTTP " + r.optInt("status", 0)))
+            return result
+        }
+        result.put("ok", true)
+        result.put("tabs", json.optJSONArray("tabs") ?: JSONArray())
+        return result
+    }
+
+    private fun lanCloseTabSync(deviceId: String, tabId: Int): JSONObject {
+        val result = JSONObject()
+        val dev = findDevice(deviceId)
+        if (dev == null) { result.put("ok", false); result.put("error", "设备未配对"); return result }
+        val host = dev.optString("host", "")
+        val port = dev.optInt("port", 0)
+        val token = dev.optString("token", "")
+        val body = JSONObject().put("tabId", tabId)
+        val r = lanHttpRequest(host, port, "POST", "/tabs/close", body, token, 5000)
+        val json = r.optJSONObject("json")
+        if (!r.optBoolean("ok", false) || json == null || !json.optBoolean("ok", false)) {
+            result.put("ok", false)
+            result.put("error", (json?.optString("error", "")?.takeIf { it.isNotEmpty() }) ?: r.optString("error", "HTTP " + r.optInt("status", 0)))
+            return result
+        }
+        result.put("ok", true)
+        return result
+    }
+
+    private fun lanRemoveDeviceSync(deviceId: String): JSONArray {
+        val list = readDevices()
+        val newArr = JSONArray()
+        for (i in 0 until list.length()) {
+            val d = list.optJSONObject(i) ?: continue
+            if (d.optString("id", "") != deviceId) newArr.put(d)
+        }
+        writeDevices(newArr)
+        return newArr
+    }
+
+    private fun onLanAutoPush() {
+        Thread {
+            try {
+                val lanCfg = readLanConfig()
+                if (!lanCfg.optBoolean("autoPush", false)) return@Thread
+                val list = readDevices()
+                if (list.length() == 0) return@Thread
+                val payload = collectSyncPayload()
+                for (i in 0 until list.length()) {
+                    val dev = list.optJSONObject(i) ?: continue
+                    val host = dev.optString("host", "")
+                    val port = dev.optInt("port", 0)
+                    val token = dev.optString("token", "")
+                    val r = lanHttpRequest(host, port, "POST", "/data", payload, token, 15000)
+                    val json = r.optJSONObject("json")
+                    if (!r.optBoolean("ok", false) || json == null || !json.optBoolean("ok", false)) {
+                        Log.w("BrowserBridge", "[lan auto] push failed: " + ((json?.optString("error", "")) ?: r.optString("error", "unknown")))
+                    }
+                }
+            } catch (e: Exception) {
+                Log.w("BrowserBridge", "[lan auto] error: " + (e.message ?: "unknown"))
+            }
+        }.start()
+    }
+
     private fun readLanConfig(): JSONObject {
         val s = prefs.getString("lan_config", "") ?: ""
         if (s.isBlank()) {
@@ -1081,9 +1306,15 @@ class MainActivity : Activity() {
     private fun markSyncDirty() {
         try {
             val cfg = readWebdav()
-            if (!cfg.optBoolean("autoSync", false) || cfg.optString("url", "").isBlank()) return
+            val lanCfg = readLanConfig()
+            val webdavEnabled = cfg.optBoolean("autoSync", false) && cfg.optString("url", "").isNotBlank()
+            val lanEnabled = lanCfg.optBoolean("autoPush", false) && readDevices().length() > 0
+            if (!webdavEnabled && !lanEnabled) return
             syncDirtyRunnable?.let { syncHandler.removeCallbacks(it) }
-            val r = Runnable { onAutoSyncTick() }
+            val r = Runnable {
+                onAutoSyncTick()
+                try { onLanAutoPush() } catch (e: Exception) {}
+            }
             syncDirtyRunnable = r
             syncHandler.postDelayed(r, 30 * 1000)
         } catch (e: Exception) {}
@@ -2262,6 +2493,84 @@ class MainActivity : Activity() {
 
         @JavascriptInterface
         fun lanStartServer(port: Int): String = lanStartServerSync(port).toString()
+
+        @JavascriptInterface
+        fun lanListDevices(): String = readDevices().toString()
+
+        @JavascriptInterface
+        fun lanPing(host: String?, port: Int): String {
+            val result = JSONObject()
+            result.put("ok", true)
+            result.put("pending", true)
+            Thread {
+                val r = lanPingSync(host ?: "", port)
+                evalUi("window.__androidLanResult && window.__androidLanResult(" + JSONObject.quote(r.toString()) + ");")
+            }.start()
+            return result.toString()
+        }
+
+        @JavascriptInterface
+        fun lanConnect(host: String?, port: Int, token: String?): String {
+            val result = JSONObject()
+            result.put("ok", true)
+            result.put("pending", true)
+            Thread {
+                val r = lanConnectSync(host ?: "", port, token ?: "")
+                evalUi("window.__androidLanResult && window.__androidLanResult(" + JSONObject.quote(r.toString()) + ");")
+            }.start()
+            return result.toString()
+        }
+
+        @JavascriptInterface
+        fun lanPullData(deviceId: String?): String {
+            val result = JSONObject()
+            result.put("ok", true)
+            result.put("pending", true)
+            Thread {
+                val r = lanPullDataSync(deviceId ?: "")
+                evalUi("window.__androidLanResult && window.__androidLanResult(" + JSONObject.quote(r.toString()) + ");")
+            }.start()
+            return result.toString()
+        }
+
+        @JavascriptInterface
+        fun lanPushData(deviceId: String?): String {
+            val result = JSONObject()
+            result.put("ok", true)
+            result.put("pending", true)
+            Thread {
+                val r = lanPushDataSync(deviceId ?: "")
+                evalUi("window.__androidLanResult && window.__androidLanResult(" + JSONObject.quote(r.toString()) + ");")
+            }.start()
+            return result.toString()
+        }
+
+        @JavascriptInterface
+        fun lanGetTabs(deviceId: String?): String {
+            val result = JSONObject()
+            result.put("ok", true)
+            result.put("pending", true)
+            Thread {
+                val r = lanGetTabsSync(deviceId ?: "")
+                evalUi("window.__androidLanResult && window.__androidLanResult(" + JSONObject.quote(r.toString()) + ");")
+            }.start()
+            return result.toString()
+        }
+
+        @JavascriptInterface
+        fun lanCloseTab(deviceId: String?, tabId: Int): String {
+            val result = JSONObject()
+            result.put("ok", true)
+            result.put("pending", true)
+            Thread {
+                val r = lanCloseTabSync(deviceId ?: "", tabId)
+                evalUi("window.__androidLanResult && window.__androidLanResult(" + JSONObject.quote(r.toString()) + ");")
+            }.start()
+            return result.toString()
+        }
+
+        @JavascriptInterface
+        fun lanRemoveDevice(deviceId: String?): String = lanRemoveDeviceSync(deviceId ?: "").toString()
 
         @JavascriptInterface
         fun lanStopServer(): String = lanStopServerSync().toString()
