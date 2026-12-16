@@ -503,7 +503,9 @@ async function webdavUpload(cfg) {
   if (!dir1.ok) return dir1;
   const dir2 = await webdavEnsureDir(cfg, 'devices/');
   if (!dir2.ok) return dir2;
-  const fileName = (d.deviceId || 'unknown') + '.json';
+  const safeName = (d.deviceName || 'device').replace(/[^a-zA-Z0-9\u4e00-\u9fa5_-]/g, '_');
+  const safeId = (d.deviceId || 'unknown').substring(0, 16);
+  const fileName = safeName + '__' + safeId + '.json';
   const payload = collectSyncPayload();
   const body = JSON.stringify(payload, null, 2);
   const url = buildWebdavUrl(cfg, 'devices/' + fileName);
@@ -519,24 +521,37 @@ async function webdavListDevices(cfg) {
   if (!r.ok) return { ok: false, error: '列目录失败（HTTP ' + r.status + '）：' + (r.error || '') };
   const list = [];
   const re = /<(?:[a-zA-Z0-9]+:)?href>([^<]+)<\/(?:[a-zA-Z0-9]+:)?href>/g;
+  const self = getOrCreateDevice();
+  const selfIdShort = (self.deviceId || '').substring(0, 16);
+  const seen = new Set();
   let m;
   while ((m = re.exec(r.body)) !== null) {
     const href = m[1];
     if (!href.endsWith('.json')) continue;
     const name = decodeURIComponent((href.split('/').pop()) || '');
-    const deviceId = name.substring(0, name.length - 5);
+    if (!name.endsWith('.json')) continue;
+    const stem = name.substring(0, name.length - 5);
+    const parts = stem.split('__');
+    let deviceName = '', deviceId = '';
+    if (parts.length >= 2) {
+      deviceName = parts[0];
+      deviceId = parts.slice(1).join('__');
+    } else {
+      deviceId = stem;
+    }
     if (!deviceId) continue;
-    const self = getOrCreateDevice();
-    if (deviceId === self.deviceId) continue;
-    list.push({ deviceId: deviceId, fileName: name, href: href });
+    if (seen.has(deviceId)) continue;
+    seen.add(deviceId);
+    const isSelf = deviceId === selfIdShort;
+    list.push({ deviceId: deviceId, deviceName: deviceName || deviceId.substring(0, 8), fileName: name, href: href, isSelf: isSelf });
   }
   return { ok: true, devices: list };
 }
 
-async function webdavPullDevice(cfg, deviceId) {
+async function webdavPullDevice(cfg, deviceId, fileName) {
   if (!cfg.url) return { ok: false, error: '未配置 WebDAV' };
-  if (!deviceId) return { ok: false, error: '设备 ID 为空' };
-  const url = buildWebdavUrl(cfg, 'devices/' + deviceId + '.json');
+  if (!fileName && !deviceId) return { ok: false, error: '设备 ID 为空' };
+  const url = buildWebdavUrl(cfg, 'devices/' + (fileName || (deviceId + '.json')));
   const r = await webdavRequest(cfg, 'GET', url, '', {});
   if (!r.ok) return { ok: false, error: '下载失败（HTTP ' + r.status + '）：' + (r.error || '') };
   try {
@@ -1433,7 +1448,7 @@ ipcMain.handle('sync:prune-resolved', () => pruneResolvedConflicts());
 ipcMain.handle('webdav:test', () => webdavTestConnection(readWebdavConfig()));
 ipcMain.handle('webdav:upload', () => webdavUpload(readWebdavConfig()));
 ipcMain.handle('webdav:list-devices', () => webdavListDevices(readWebdavConfig()));
-ipcMain.handle('webdav:pull', (e, deviceId) => webdavPullDevice(readWebdavConfig(), deviceId));
+ipcMain.handle('webdav:pull', (e, deviceId, fileName) => webdavPullDevice(readWebdavConfig(), deviceId, fileName));
 ipcMain.handle('sync:resolve-conflict-item', (e, conflictId, itemId, choice) => {
   const list = readConflicts();
   const entry = list.find(c => c.id === conflictId);
