@@ -1114,37 +1114,32 @@ class MainActivity : Activity() {
     }
 
     private fun webdavRequestSync(cfg: JSONObject, method: String, fullUrl: String, body: String?, extraHeaders: Map<String, String>?): Triple<Boolean, Int, String> {
-        var conn: java.net.HttpURLConnection? = null
         return try {
-            val url = java.net.URL(fullUrl)
-            conn = url.openConnection() as java.net.HttpURLConnection
-            conn.requestMethod = method
-            conn.connectTimeout = 15000
-            conn.readTimeout = 15000
-            conn.instanceFollowRedirects = true
+            val client = okhttp3.OkHttpClient.Builder()
+                .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+                .readTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+                .build()
             val auth = android.util.Base64.encodeToString(
                 (cfg.optString("username", "") + ":" + cfg.optString("password", "")).toByteArray(Charsets.UTF_8),
                 android.util.Base64.NO_WRAP
             )
-            conn.setRequestProperty("Authorization", "Basic $auth")
-            conn.setRequestProperty("User-Agent", "PortableBrowser/0.4")
-            extraHeaders?.forEach { (k, v) -> conn.setRequestProperty(k, v) }
-            if (body != null) {
-                conn.doOutput = true
-                if (extraHeaders == null || !extraHeaders.containsKey("Content-Type")) {
-                    conn.setRequestProperty("Content-Type", "application/octet-stream")
-                }
-                conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
-            }
-            val status = conn.responseCode
-            val stream = if (status in 200..299) conn.inputStream else conn.errorStream
-            val text = try { stream?.bufferedReader()?.use { it.readText() } ?: "" } catch (e: Exception) { "" }
+            val mediaType = try { okhttp3.MediaType.parse("application/json; charset=utf-8") } catch (e: Exception) { null }
+            val reqBody = if (body != null) okhttp3.RequestBody.create(mediaType, body) else null
+            val builder = okhttp3.Request.Builder()
+                .url(fullUrl)
+                .method(method, reqBody)
+                .header("Authorization", "Basic $auth")
+                .header("User-Agent", "PortableBrowser/0.4")
+            extraHeaders?.forEach { (k, v) -> builder.header(k, v) }
+            val response = client.newCall(builder.build()).execute()
+            val status = response.code()
+            val text = try { response.body()?.string() ?: "" } catch (e: Exception) { "" }
+            response.close()
+            Log.d("BrowserBridge", "[webdav] " + method + " " + fullUrl + " -> " + status)
             Triple(status in 200..299, status, text)
         } catch (e: Exception) {
             Log.w("BrowserBridge", "[webdav] request error: " + (e.message ?: "unknown"))
             Triple(false, 0, e.message ?: "网络错误")
-        } finally {
-            try { conn?.disconnect() } catch (e: Exception) {}
         }
     }
 
