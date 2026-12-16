@@ -348,9 +348,9 @@
           return Promise.resolve(r || { ok: false, error: '解析失败' });
         } catch (e) { return Promise.resolve({ ok: false, error: e.message || '列目录失败' }); }
       },
-      webdavPull: (deviceId) => {
+      webdavPull: (deviceId, fileName) => {
         try {
-          const s = bridge.webdavPull(deviceId || '');
+          const s = bridge.webdavPull(deviceId || '', fileName || '');
           const r = JSON.parse(s);
           if (r.ok && r.pending) { return new Promise((resolve) => { window.__androidWebdavPending = resolve; }); }
           return Promise.resolve(r || { ok: false, error: '解析失败' });
@@ -1052,16 +1052,17 @@
       item.className = 'sync-remote-item';
       const idLabel = document.createElement('span');
       const shortId = (dev.deviceId || '').substring(0, 8);
-      idLabel.textContent = '设备 ' + shortId + '…';
+      const nameLabel = dev.deviceName ? (dev.deviceName + (dev.isSelf ? '（当前设备）' : '') + ' · ' + shortId + '…') : ('设备 ' + shortId + '…' + (dev.isSelf ? '（当前设备）' : ''));
+      idLabel.textContent = nameLabel;
       const meta = document.createElement('span');
       meta.className = 'sync-remote-meta';
-      meta.textContent = '点击拉取';
+      meta.textContent = dev.isSelf ? '点击恢复自身备份' : '点击拉取';
       item.appendChild(idLabel);
       item.appendChild(meta);
       item.addEventListener('click', async () => {
         if (typeof shell.webdavPull !== 'function') return;
         toast('正在拉取设备 ' + shortId + ' 的数据...', 2000);
-        const pr = await shell.webdavPull(dev.deviceId).catch(() => ({ ok: false, error: '未知错误' }));
+        const pr = await shell.webdavPull(dev.deviceId, dev.fileName).catch(() => ({ ok: false, error: '未知错误' }));
         if (!pr || !pr.ok) {
           toast('拉取失败：' + ((pr && pr.error) || '未知错误'), 3500);
           return;
