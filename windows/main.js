@@ -745,6 +745,148 @@ function getLanServerStatus() {
   };
 }
 
+// ── 局域网客户端 ──
+function lanHttpRequest(host, port, method, path2, body, token, timeoutMs) {
+  return new Promise((resolve) => {
+    try {
+      const http = require('http');
+      const bodyStr = body ? JSON.stringify(body) : '';
+      const headers = { 'User-Agent': 'PortableBrowser/0.4' };
+      if (token) headers['Authorization'] = 'Bearer ' + token;
+      if (bodyStr) {
+        headers['Content-Type'] = 'application/json; charset=utf-8';
+        headers['Content-Length'] = Buffer.byteLength(bodyStr);
+      }
+      const options = {
+        method: method,
+        hostname: host,
+        port: port,
+        path: path2,
+        headers: headers,
+        timeout: timeoutMs || 5000
+      };
+      const req = http.request(options, (res) => {
+        const chunks = [];
+        res.on('data', (c) => chunks.push(c));
+        res.on('end', () => {
+          const text = Buffer.concat(chunks).toString('utf8');
+          let json = null;
+          try { json = JSON.parse(text); } catch (e) {}
+          resolve({ ok: res.statusCode >= 200 && res.statusCode < 300, status: res.statusCode, json: json, text: text });
+        });
+      });
+      req.on('timeout', () => {
+        try { req.destroy(); } catch (e) {}
+        resolve({ ok: false, status: 0, error: '请求超时' });
+      });
+      req.on('error', (e) => {
+        resolve({ ok: false, status: 0, error: e.message || String(e) });
+      });
+      if (bodyStr) req.write(bodyStr);
+      req.end();
+    } catch (e) {
+      resolve({ ok: false, status: 0, error: e.message || String(e) });
+    }
+  });
+}
+
+async function lanPing(host, port) {
+  const r = await lanHttpRequest(host, port, 'GET', '/ping', null, null, 3000);
+  if (r.ok && r.json && r.json.ok) {
+    return { ok: true, deviceId: r.json.deviceId || '', deviceName: r.json.deviceName || '' };
+  }
+  return { ok: false, error: r.error || ('HTTP ' + r.status) };
+}
+
+async function lanConnect(host, port, token) {
+  if (!host || !port || !token) return { ok: false, error: '缺少 host / port / token' };
+  const ping = await lanPing(host, port);
+  if (!ping.ok) return { ok: false, error: '无法连接设备：' + (ping.error || '未知') };
+  const auth = await lanHttpRequest(host, port, 'POST', '/auth', { token: token }, null, 3000);
+  if (!auth.ok || !auth.json || !auth.json.ok) {
+    return { ok: false, error: (auth.json && auth.json.error) || '配对码不正确' };
+  }
+  const list = readDevices();
+  const idx = list.findIndex(d => d.id === ping.deviceId);
+  const entry = {
+    id: ping.deviceId,
+    name: ping.deviceName || ('设备-' + ping.deviceId.substring(0, 6)),
+    host: host,
+    port: port,
+    token: token,
+    lastConnectedAt: Date.now()
+  };
+  if (idx >= 0) list[idx] = entry; else list.push(entry);
+  writeDevices(list);
+  return { ok: true, device: entry };
+}
+
+async function lanPullData(deviceId) {
+  const list = readDevices();
+  const dev = list.find(d => d.id === deviceId);
+  if (!dev) return { ok: false, error: '设备未配对' };
+  const r = await lanHttpRequest(dev.host, dev.port, 'GET', '/data', null, dev.token, 8000);
+  if (!r.ok || !r.json || !r.json.ok) return { ok: false, error: (r.json && r.json.error) || (r.error || ('HTTP ' + r.status)) };
+  return { ok: true, payload: r.json.payload };
+}
+
+async function lanPushData(deviceId) {
+  const list = readDevices();
+  const dev = list.find(d => d.id === deviceId);
+  if (!dev) return { ok: false, error: '设备未配对' };
+  const payload = collectSyncPayload();
+  const r = await lanHttpRequest(dev.host, dev.port, 'POST', '/data', payload, dev.token, 15000);
+  if (!r.ok || !r.json || !r.json.ok) return { ok: false, error: (r.json && r.json.error) || (r.error || ('HTTP ' + r.status)) };
+  return { ok: true, result: r.json.result };
+}
+
+async function lanGetTabs(deviceId) {
+  const list = readDevices();
+  const dev = list.find(d => d.id === deviceId);
+  if (!dev) return { ok: false, error: '设备未配对' };
+  const r = await lanHttpRequest(dev.host, dev.port, 'GET', '/tabs', null, dev.token, 5000);
+  if (!r.ok || !r.json || !r.json.ok) return { ok: false, error: (r.json && r.json.error) || (r.error || ('HTTP ' + r.status)) };
+  return { ok: true, tabs: r.json.tabs || [] };
+}
+
+async function lanCloseTab(deviceId, tabId) {
+  const list = readDevices();
+  const dev = list.find(d => d.id === deviceId);
+  if (!dev) return { ok: false, error: '设备未配对' };
+  const r = await lanHttpRequest(dev.host, dev.port, 'POST', '/tabs/close', { tabId: tabId }, dev.token, 5000);
+  if (!r.ok || !r.json || !r.json.ok) return { ok: false, error: (r.json && r.json.error) || (r.error || ('HTTP ' + r.status)) };
+  return { ok: true };
+}
+
+function lanListDevices() {
+  return readDevices();
+}
+
+function lanRemoveDevice(deviceId) {
+  const list = readDevices();
+  const newList = list.filter(d => d.id !== deviceId);
+  writeDevices(newList);
+  return newList;
+}
+
+async function onLanAutoPush() {
+  try {
+    const cfg = readWebdavConfig();
+    if (!cfg.autoSync) return;
+    const list = readDevices();
+    if (!list.length) return;
+    const payload = collectSyncPayload();
+    for (const dev of list) {
+      const r = await lanHttpRequest(dev.host, dev.port, 'POST', '/data', payload, dev.token, 15000);
+      if (!r.ok || !r.json || !r.json.ok) {
+        console.warn('[lan auto] push to ' + (dev.name || dev.id) + ' failed: ' + ((r.json && r.json.error) || r.error || ('HTTP ' + r.status)));
+      }
+    }
+  } catch (e) {
+    console.warn('[lan auto] error', e);
+  }
+}
+
 function performWebdavUploadSync() {
   const cfg = readWebdavConfig();
   if (!cfg.url) return;
@@ -934,11 +1076,12 @@ function applySyncPayload(payload, mode, source) {
 
 function markSyncDirty() {
   const cfg = readWebdavConfig();
-  if (!cfg.autoSync || !cfg.url) return;
+  if (!cfg.autoSync) return;
   if (syncDirtyTimer) clearTimeout(syncDirtyTimer);
   syncDirtyTimer = setTimeout(() => {
     syncDirtyTimer = null;
     onAutoSyncTick();
+    if (typeof onLanAutoPush === 'function') onLanAutoPush();
   }, 30 * 1000);
 }
 
@@ -1629,6 +1772,16 @@ ipcMain.handle('webdav:pull', (e, deviceId, fileName) => webdavPullDevice(readWe
 ipcMain.handle('lan:start-server', (e, port) => startLanServer(port));
 ipcMain.handle('lan:stop-server', () => stopLanServer());
 ipcMain.handle('lan:get-status', () => getLanServerStatus());
+
+// ── IPC：局域网客户端 ──
+ipcMain.handle('lan:ping', (e, host, port) => lanPing(host, port));
+ipcMain.handle('lan:connect', (e, host, port, token) => lanConnect(host, port, token));
+ipcMain.handle('lan:pull-data', (e, deviceId) => lanPullData(deviceId));
+ipcMain.handle('lan:push-data', (e, deviceId) => lanPushData(deviceId));
+ipcMain.handle('lan:get-tabs', (e, deviceId) => lanGetTabs(deviceId));
+ipcMain.handle('lan:close-tab', (e, deviceId, tabId) => lanCloseTab(deviceId, tabId));
+ipcMain.handle('lan:list-devices', () => lanListDevices());
+ipcMain.handle('lan:remove-device', (e, deviceId) => lanRemoveDevice(deviceId));
 ipcMain.handle('sync:resolve-conflict-item', (e, conflictId, itemId, choice) => {
   const list = readConflicts();
   const entry = list.find(c => c.id === conflictId);
