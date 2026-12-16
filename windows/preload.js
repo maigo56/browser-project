@@ -50,6 +50,8 @@ contextBridge.exposeInMainWorld('browserShell', {
 
   // 局域网服务端
   lanStartServer: (port) => ipcRenderer.invoke('lan:start-server', port),
+  lanGetConfig: () => ipcRenderer.invoke('lan:get-config'),
+  lanSetConfig: (cfg) => ipcRenderer.invoke('lan:set-config', cfg),
   lanStopServer: () => ipcRenderer.invoke('lan:stop-server'),
   lanGetStatus: () => ipcRenderer.invoke('lan:get-status'),
   onLanDataImported: (callback) => {
