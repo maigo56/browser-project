@@ -352,6 +352,7 @@ function loadTabsState() {
 const devicePath = path.join(userDataDir, 'device.json');
 const devicesPath = path.join(userDataDir, 'devices.json');
 const webdavPath = path.join(userDataDir, 'webdav.json');
+const lanConfigPath = path.join(userDataDir, 'lan.json');
 
 function readJsonSafe(p, fallback) {
   try {
@@ -399,6 +400,15 @@ function readWebdavConfig() {
   };
 }
 function writeWebdavConfig(c) { return writeJsonSafe(webdavPath, c); }
+function readLanConfig() {
+  const c = readJsonSafe(lanConfigPath, null);
+  if (!c) return { autoPush: false, serverPort: 18080 };
+  return {
+    autoPush: !!c.autoPush,
+    serverPort: (typeof c.serverPort === 'number' && c.serverPort > 0 && c.serverPort < 65536) ? c.serverPort : 18080
+  };
+}
+function writeLanConfig(c) { return writeJsonSafe(lanConfigPath, c); }
 const currentDevice = getOrCreateDevice();
 
 let syncDirtyTimer = null;
@@ -871,8 +881,8 @@ function lanRemoveDevice(deviceId) {
 
 async function onLanAutoPush() {
   try {
-    const cfg = readWebdavConfig();
-    if (!cfg.autoSync) return;
+    const lanCfg = readLanConfig();
+    if (!lanCfg.autoPush) return;
     const list = readDevices();
     if (!list.length) return;
     const payload = collectSyncPayload();
@@ -1075,13 +1085,16 @@ function applySyncPayload(payload, mode, source) {
 }
 
 function markSyncDirty() {
-  const cfg = readWebdavConfig();
-  if (!cfg.autoSync) return;
+  const webdav = readWebdavConfig();
+  const lanCfg = readLanConfig();
+  const webdavEnabled = !!webdav.autoSync && !!webdav.url;
+  const lanEnabled = !!lanCfg.autoPush && readDevices().length > 0;
+  if (!webdavEnabled && !lanEnabled) return;
   if (syncDirtyTimer) clearTimeout(syncDirtyTimer);
   syncDirtyTimer = setTimeout(() => {
     syncDirtyTimer = null;
-    onAutoSyncTick();
-    if (typeof onLanAutoPush === 'function') onLanAutoPush();
+    if (webdavEnabled) onAutoSyncTick();
+    if (lanEnabled && typeof onLanAutoPush === 'function') onLanAutoPush();
   }, 30 * 1000);
 }
 
@@ -1772,6 +1785,16 @@ ipcMain.handle('webdav:pull', (e, deviceId, fileName) => webdavPullDevice(readWe
 ipcMain.handle('lan:start-server', (e, port) => startLanServer(port));
 ipcMain.handle('lan:stop-server', () => stopLanServer());
 ipcMain.handle('lan:get-status', () => getLanServerStatus());
+ipcMain.handle('lan:get-config', () => readLanConfig());
+ipcMain.handle('lan:set-config', (e, cfg) => {
+  if (!cfg || typeof cfg !== 'object') return readLanConfig();
+  const next = {
+    autoPush: !!cfg.autoPush,
+    serverPort: (typeof cfg.serverPort === 'number' && cfg.serverPort > 0 && cfg.serverPort < 65536) ? cfg.serverPort : 18080
+  };
+  writeLanConfig(next);
+  return next;
+});
 
 // ── IPC：局域网客户端 ──
 ipcMain.handle('lan:ping', (e, host, port) => lanPing(host, port));
