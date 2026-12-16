@@ -46,7 +46,11 @@
     clearConflicts: () => Promise.resolve([]),
     resolveConflictItem: () => Promise.resolve([]),
     pruneResolvedConflicts: () => Promise.resolve([]),
-    openDevTools: () => Promise.resolve({ ok: false, error: '当前平台不支持' })
+    openDevTools: () => Promise.resolve({ ok: false, error: '当前平台不支持' }),
+    webdavTest: () => Promise.resolve({ ok: false, error: '当前平台不支持' }),
+    webdavUpload: () => Promise.resolve({ ok: false, error: '当前平台不支持' }),
+    webdavListDevices: () => Promise.resolve({ ok: false, error: '当前平台不支持' }),
+    webdavPull: () => Promise.resolve({ ok: false, error: '当前平台不支持' })
   };
   function buildAndroidShell(bridge) {
     const listeners = { navState: [], progress: [], downloadDone: [], downloadBlocked: [], ttsState: [], ttsBlockState: [], ttsVoices: [], tabsUpdated: [] };
@@ -60,6 +64,17 @@
 
     window.__androidTabsUpdated = function (json) {
       try { emit('tabsUpdated', parseTabs(json)); } catch (e) {}
+    };
+
+    window.__androidWebdavResult = function (json) {
+      try {
+        const r = JSON.parse(json);
+        if (window.__androidWebdavPending) {
+          const fn = window.__androidWebdavPending;
+          window.__androidWebdavPending = null;
+          fn(r);
+        }
+      } catch (e) {}
     };
 
     window.__androidSyncImportResult = function (json) {
@@ -308,7 +323,39 @@
       onTtsState: sub('ttsState'),
       onTtsBlockState: sub('ttsState'),
       onTtsVoices: sub('ttsVoices'),
-      openDownloadFolder: () => Promise.resolve()
+      openDownloadFolder: () => Promise.resolve(),
+      webdavTest: () => {
+        try {
+          const s = bridge.webdavTest();
+          const r = JSON.parse(s);
+          if (r.ok && r.pending) { return new Promise((resolve) => { window.__androidWebdavPending = resolve; }); }
+          return Promise.resolve(r || { ok: false, error: '解析失败' });
+        } catch (e) { return Promise.resolve({ ok: false, error: e.message || '测试失败' }); }
+      },
+      webdavUpload: () => {
+        try {
+          const s = bridge.webdavUpload();
+          const r = JSON.parse(s);
+          if (r.ok && r.pending) { return new Promise((resolve) => { window.__androidWebdavPending = resolve; }); }
+          return Promise.resolve(r || { ok: false, error: '解析失败' });
+        } catch (e) { return Promise.resolve({ ok: false, error: e.message || '上传失败' }); }
+      },
+      webdavListDevices: () => {
+        try {
+          const s = bridge.webdavListDevices();
+          const r = JSON.parse(s);
+          if (r.ok && r.pending) { return new Promise((resolve) => { window.__androidWebdavPending = resolve; }); }
+          return Promise.resolve(r || { ok: false, error: '解析失败' });
+        } catch (e) { return Promise.resolve({ ok: false, error: e.message || '列目录失败' }); }
+      },
+      webdavPull: (deviceId) => {
+        try {
+          const s = bridge.webdavPull(deviceId || '');
+          const r = JSON.parse(s);
+          if (r.ok && r.pending) { return new Promise((resolve) => { window.__androidWebdavPending = resolve; }); }
+          return Promise.resolve(r || { ok: false, error: '解析失败' });
+        } catch (e) { return Promise.resolve({ ok: false, error: e.message || '拉取失败' }); }
+      }
     };
   }
 
@@ -386,6 +433,7 @@
   const syncWebdavStatus = $('sync-webdav-status');
   const syncWebdavSaveBtn = $('sync-webdav-save');
   const syncWebdavTestBtn = $('sync-webdav-test');
+  const syncWebdavUploadBtn = $('sync-webdav-upload');
   const syncWebdavPullBtn = $('sync-webdav-pull');
   const syncRemoteList = $('sync-remote-list');
   const syncExportFileBtn = $('sync-export-file');
@@ -988,8 +1036,79 @@
     });
   }
 
-  if (syncWebdavTestBtn) syncWebdavTestBtn.addEventListener('click', () => toast('测试连接将在后续版本实现', 2000));
-  if (syncWebdavPullBtn) syncWebdavPullBtn.addEventListener('click', () => toast('拉取云端设备列表将在后续版本实现', 2000));
+  function renderWebdavDevices(devices) {
+    if (!syncRemoteList) return;
+    syncRemoteList.innerHTML = '';
+    if (!devices || !devices.length) {
+      const empty = document.createElement('div');
+      empty.style.cssText = 'padding:12px;text-align:center;color:#999;font-size:12px;';
+      empty.textContent = '云端没有其它设备的数据';
+      syncRemoteList.appendChild(empty);
+      syncRemoteList.classList.remove('hidden');
+      return;
+    }
+    devices.forEach(dev => {
+      const item = document.createElement('div');
+      item.className = 'sync-remote-item';
+      const idLabel = document.createElement('span');
+      const shortId = (dev.deviceId || '').substring(0, 8);
+      idLabel.textContent = '设备 ' + shortId + '…';
+      const meta = document.createElement('span');
+      meta.className = 'sync-remote-meta';
+      meta.textContent = '点击拉取';
+      item.appendChild(idLabel);
+      item.appendChild(meta);
+      item.addEventListener('click', async () => {
+        if (typeof shell.webdavPull !== 'function') return;
+        toast('正在拉取设备 ' + shortId + ' 的数据...', 2000);
+        const pr = await shell.webdavPull(dev.deviceId).catch(() => ({ ok: false, error: '未知错误' }));
+        if (!pr || !pr.ok) {
+          toast('拉取失败：' + ((pr && pr.error) || '未知错误'), 3500);
+          return;
+        }
+        if (!pr.payload || typeof pr.payload !== 'object' || !pr.payload.data) {
+          toast('数据格式无效', 2500);
+          return;
+        }
+        pendingImportPayload = pr.payload;
+        pendingImportSource = 'webdav';
+        openPanel('import-mode', 'sync');
+      });
+      syncRemoteList.appendChild(item);
+    });
+    syncRemoteList.classList.remove('hidden');
+  }
+
+  if (syncWebdavTestBtn) {
+    syncWebdavTestBtn.addEventListener('click', async () => {
+      if (typeof shell.webdavTest !== 'function') { toast('当前平台不支持', 2000); return; }
+      toast('正在测试连接...', 1500);
+      const r = await shell.webdavTest().catch(() => ({ ok: false, error: '未知错误' }));
+      if (r && r.ok) toast('WebDAV 连接正常', 2500);
+      else toast('连接失败：' + ((r && r.error) || '未知错误'), 3500);
+    });
+  }
+  if (syncWebdavUploadBtn) {
+    syncWebdavUploadBtn.addEventListener('click', async () => {
+      if (typeof shell.webdavUpload !== 'function') { toast('当前平台不支持', 2000); return; }
+      toast('正在上传...', 1500);
+      const r = await shell.webdavUpload().catch(() => ({ ok: false, error: '未知错误' }));
+      if (r && r.ok) toast('已上传到云端', 2500);
+      else toast('上传失败：' + ((r && r.error) || '未知错误'), 3500);
+    });
+  }
+  if (syncWebdavPullBtn) {
+    syncWebdavPullBtn.addEventListener('click', async () => {
+      if (typeof shell.webdavListDevices !== 'function') { toast('当前平台不支持', 2000); return; }
+      toast('正在拉取云端设备列表...', 1500);
+      const r = await shell.webdavListDevices().catch(() => ({ ok: false, error: '未知错误' }));
+      if (!r || !r.ok) {
+        toast('拉取失败：' + ((r && r.error) || '未知错误'), 3500);
+        return;
+      }
+      renderWebdavDevices(r.devices || []);
+    });
+  }
   if (syncExportFileBtn) {
     syncExportFileBtn.addEventListener('click', async () => {
       if (typeof shell.exportSyncFile !== 'function') { toast('当前平台不支持', 2000); return; }
