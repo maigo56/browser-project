@@ -570,6 +570,181 @@ async function performWebdavUpload(manual) {
   return r;
 }
 
+// ── 局域网服务端 ──
+let lanServer = null;
+let lanServerPort = 0;
+let lanServerToken = '';
+
+function getLocalIps() {
+  const result = [];
+  try {
+    const os = require('os');
+    const ifaces = os.networkInterfaces();
+    for (const name of Object.keys(ifaces)) {
+      for (const it of ifaces[name]) {
+        if (it && it.family === 'IPv4' && !it.internal) {
+          result.push({ iface: name, address: it.address });
+        }
+      }
+    }
+  } catch (e) {}
+  return result;
+}
+
+function readBody(req) {
+  return new Promise((resolve) => {
+    const chunks = [];
+    let total = 0;
+    const maxSize = 5 * 1024 * 1024;
+    req.on('data', (c) => {
+      total += c.length;
+      if (total > maxSize) { try { req.destroy(); } catch (e) {} resolve(''); return; }
+      chunks.push(c);
+    });
+    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+    req.on('error', () => resolve(''));
+  });
+}
+
+function lanSendJson(res, status, obj) {
+  const body = JSON.stringify(obj);
+  res.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Content-Length': Buffer.byteLength(body),
+    'Access-Control-Allow-Origin': '*'
+  });
+  res.end(body);
+}
+
+function lanCheckAuth(req) {
+  if (!lanServerToken) return false;
+  const auth = req.headers['authorization'] || '';
+  return auth === 'Bearer ' + lanServerToken;
+}
+
+async function handleLanRequest(req, res) {
+  const url = (req.url || '/').split('?')[0];
+  const method = (req.method || 'GET').toUpperCase();
+  if (method === 'OPTIONS') {
+    res.writeHead(204, { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Authorization, Content-Type' });
+    res.end();
+    return;
+  }
+  if (method === 'GET' && url === '/ping') {
+    const d = getOrCreateDevice();
+    lanSendJson(res, 200, { ok: true, deviceId: d.deviceId || '', deviceName: d.deviceName || '' });
+    return;
+  }
+  if (method === 'POST' && url === '/auth') {
+    const body = await readBody(req);
+    let token = '';
+    try { token = JSON.parse(body).token || ''; } catch (e) {}
+    if (token && token === lanServerToken) {
+      lanSendJson(res, 200, { ok: true });
+    } else {
+      lanSendJson(res, 401, { ok: false, error: '配对码不正确' });
+    }
+    return;
+  }
+  if (!lanCheckAuth(req)) {
+    lanSendJson(res, 401, { ok: false, error: '未授权，请先完成配对' });
+    return;
+  }
+  if (method === 'GET' && url === '/data') {
+    lanSendJson(res, 200, { ok: true, payload: collectSyncPayload() });
+    return;
+  }
+  if (method === 'POST' && url === '/data') {
+    try {
+      const body = await readBody(req);
+      const payload = JSON.parse(body);
+      const result = applySyncPayload(payload, 'merge', 'lan');
+      sendToUi('lan:data-imported', result);
+      lanSendJson(res, 200, { ok: true, result: result });
+    } catch (e) {
+      lanSendJson(res, 400, { ok: false, error: e.message || '请求格式错误' });
+    }
+    return;
+  }
+  if (method === 'GET' && url === '/tabs') {
+    lanSendJson(res, 200, { ok: true, tabs: tabs.map(tabSnapshot) });
+    return;
+  }
+  if (method === 'POST' && url === '/tabs/close') {
+    try {
+      const body = await readBody(req);
+      const obj = JSON.parse(body);
+      const tabId = obj.tabId;
+      if (typeof tabId !== 'number') { lanSendJson(res, 400, { ok: false, error: '缺少 tabId' }); return; }
+      const exists = tabs.find(t => t.id === tabId);
+      if (!exists) { lanSendJson(res, 404, { ok: false, error: '标签页不存在' }); return; }
+      closeTab(tabId);
+      lanSendJson(res, 200, { ok: true });
+    } catch (e) {
+      lanSendJson(res, 400, { ok: false, error: e.message || '请求格式错误' });
+    }
+    return;
+  }
+  lanSendJson(res, 404, { ok: false, error: '未知接口' });
+}
+
+function startLanServer(port) {
+  if (lanServer) return Promise.resolve({ ok: false, error: '服务已在运行' });
+  const actualPort = (typeof port === 'number' && port > 0 && port < 65536) ? port : 18080;
+  return new Promise((resolve) => {
+    try {
+      const http = require('http');
+      const srv = http.createServer((req, res) => {
+        handleLanRequest(req, res).catch((e) => {
+          try { lanSendJson(res, 500, { ok: false, error: e.message || '内部错误' }); } catch (err) {}
+        });
+      });
+      srv.on('error', (e) => {
+        lanServer = null;
+        lanServerPort = 0;
+        lanServerToken = '';
+        resolve({ ok: false, error: e.message || String(e) });
+      });
+      srv.listen(actualPort, '0.0.0.0', () => {
+        lanServer = srv;
+        lanServerPort = actualPort;
+        lanServerToken = randomHex(16);
+        resolve({ ok: true, port: lanServerPort, token: lanServerToken, ips: getLocalIps() });
+      });
+    } catch (e) {
+      resolve({ ok: false, error: e.message || String(e) });
+    }
+  });
+}
+
+function stopLanServer() {
+  if (!lanServer) return Promise.resolve({ ok: true });
+  return new Promise((resolve) => {
+    try {
+      lanServer.close(() => {
+        lanServer = null;
+        lanServerPort = 0;
+        lanServerToken = '';
+        resolve({ ok: true });
+      });
+    } catch (e) {
+      lanServer = null;
+      lanServerPort = 0;
+      lanServerToken = '';
+      resolve({ ok: false, error: e.message || String(e) });
+    }
+  });
+}
+
+function getLanServerStatus() {
+  return {
+    running: !!lanServer,
+    port: lanServerPort,
+    token: lanServerToken,
+    ips: getLocalIps()
+  };
+}
+
 function performWebdavUploadSync() {
   const cfg = readWebdavConfig();
   if (!cfg.url) return;
@@ -1449,6 +1624,11 @@ ipcMain.handle('webdav:test', () => webdavTestConnection(readWebdavConfig()));
 ipcMain.handle('webdav:upload', () => webdavUpload(readWebdavConfig()));
 ipcMain.handle('webdav:list-devices', () => webdavListDevices(readWebdavConfig()));
 ipcMain.handle('webdav:pull', (e, deviceId, fileName) => webdavPullDevice(readWebdavConfig(), deviceId, fileName));
+
+// ── IPC：局域网服务端 ──
+ipcMain.handle('lan:start-server', (e, port) => startLanServer(port));
+ipcMain.handle('lan:stop-server', () => stopLanServer());
+ipcMain.handle('lan:get-status', () => getLanServerStatus());
 ipcMain.handle('sync:resolve-conflict-item', (e, conflictId, itemId, choice) => {
   const list = readConflicts();
   const entry = list.find(c => c.id === conflictId);
