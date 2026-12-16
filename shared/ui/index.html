@@ -144,6 +144,35 @@
   #bm-batch-move-dropdown { position: fixed; background: #fff; border: 1px solid #d5d8dc; border-radius: 6px; box-shadow: 0 4px 12px rgba(0,0,0,0.18); max-height: 220px; overflow-y: auto; z-index: 99999; }
   #bm-batch-move-dropdown.hidden { display: none; }
 
+  /* 局域网设备 */
+  .lan-device { display: flex; align-items: center; padding: 8px 10px; gap: 8px; border-bottom: 1px solid #f5f5f5; font-size: 12px; }
+  .lan-device:last-child { border-bottom: none; }
+  .lan-device .lan-device-main { flex: 1; min-width: 0; }
+  .lan-device .lan-device-name { font-size: 13px; color: #222; font-weight: 500; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .lan-device .lan-device-meta { font-size: 11px; color: #999; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .lan-device .lan-device-actions { display: flex; gap: 4px; flex-shrink: 0; }
+  .lan-device .lan-device-actions button { padding: 3px 8px; font-size: 11px; border-radius: 4px; border: 1px solid #d5d8dc; background: #fff; color: #333; cursor: pointer; white-space: nowrap; }
+  .lan-device .lan-device-actions button:hover { background: #e9ebee; }
+  .lan-device .lan-device-actions button.danger { color: #d33; border-color: #f0b0b0; }
+  .lan-device .lan-device-actions button.danger:hover { background: #fde8e8; }
+  .lan-empty { padding: 20px 16px; text-align: center; color: #999; font-size: 12px; }
+  #lan-status-line { font-size: 12px; color: #333; line-height: 1.8; padding: 6px 8px; background: #f0f5f9; border-radius: 4px; margin-bottom: 8px; word-break: break-all; }
+  #lan-status-line strong { color: #4a90e2; }
+
+  /* 同步设备弹窗（局域网标签页管理） */
+  .lan-tab-item { display: flex; align-items: center; padding: 10px 16px; gap: 8px; border-bottom: 1px solid #f5f5f5; cursor: pointer; }
+  .lan-tab-item:hover { background: #f5f6f7; }
+  .lan-tab-item.active { background: #e8f1fb; }
+  .lan-tab-item .lan-tab-main { flex: 1; min-width: 0; }
+  .lan-tab-item .lan-tab-title { font-size: 13px; color: #222; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .lan-tab-item .lan-tab-url { font-size: 11px; color: #999; margin-top: 2px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .lan-tab-item .lan-tab-close { color: #aaa; padding: 4px 8px; cursor: pointer; border-radius: 4px; flex-shrink: 0; }
+  .lan-tab-item .lan-tab-close:hover { background: #fde8e8; color: #d33; }
+  .lan-tabs-bar { padding: 8px 16px; background: #f8f9fa; border-bottom: 1px solid #eee; display: flex; gap: 8px; align-items: center; font-size: 12px; color: #666; }
+  .lan-tabs-bar select { flex: 1; min-width: 0; height: 28px; padding: 0 6px; border: 1px solid #d5d8dc; border-radius: 4px; font-size: 12px; background: #fff; }
+  .lan-tabs-bar button { padding: 4px 10px; font-size: 12px; border-radius: 4px; border: 1px solid #d5d8dc; background: #fff; color: #333; cursor: pointer; flex-shrink: 0; }
+  .lan-tabs-bar button:hover { background: #e9ebee; }
+
   /* 冲突管理 */
   .conflict-entry { padding: 10px 16px; border-bottom: 1px solid #f0f0f0; }
   .conflict-entry-header { font-size: 12px; color: #666; margin-bottom: 6px; display: flex; justify-content: space-between; align-items: center; }
@@ -499,6 +528,37 @@
           <div class="sync-remote-list hidden" id="sync-remote-list"></div>
         </div>
         <div class="sync-section">
+          <div class="sync-section-title"><span>局域网同步</span></div>
+          <div id="lan-status-line">本机服务：<strong>未启动</strong></div>
+          <div class="sync-field">
+            <label>服务端口</label>
+            <input type="number" id="lan-port-input" value="18080" min="1" max="65535" style="flex:1;min-width:0;height:30px;padding:0 8px;border:1px solid #d5d8dc;border-radius:4px;font-size:13px;background:#fff;outline:none;" />
+          </div>
+          <div class="sync-actions">
+            <button id="lan-start-btn" class="primary">启动本机服务</button>
+            <button id="lan-stop-btn">停止服务</button>
+            <button id="lan-copy-token">复制配对码</button>
+          </div>
+          <label class="sync-switch" style="margin-top:8px;">
+            <input type="checkbox" id="lan-auto-push" />
+            <span>自动推送本机数据到已配对设备</span>
+          </label>
+          <div class="sync-hint">本机服务开启后，其他设备可在「连接其他设备」输入下面信息配对：</div>
+          <div class="sync-field">
+            <label>连接地址</label>
+            <input type="text" id="lan-connect-host" placeholder="对方 IP" style="flex:2;min-width:0;height:30px;padding:0 8px;border:1px solid #d5d8dc;border-radius:4px;font-size:13px;background:#fff;outline:none;" />
+            <input type="number" id="lan-connect-port" placeholder="端口" value="18080" min="1" max="65535" style="width:80px;height:30px;padding:0 6px;border:1px solid #d5d8dc;border-radius:4px;font-size:13px;background:#fff;outline:none;" />
+          </div>
+          <div class="sync-field">
+            <label>配对码</label>
+            <input type="text" id="lan-connect-token" placeholder="对方显示的配对码" style="flex:1;min-width:0;height:30px;padding:0 8px;border:1px solid #d5d8dc;border-radius:4px;font-size:13px;background:#fff;outline:none;" />
+            <button id="lan-connect-btn" style="padding:0 12px;height:30px;font-size:12px;border-radius:4px;border:1px solid #4a90e2;background:#4a90e2;color:#fff;cursor:pointer;flex-shrink:0;">连接</button>
+          </div>
+          <div class="sync-hint">已配对的设备：</div>
+          <div id="lan-devices-list" style="border:1px solid #eee;border-radius:4px;max-height:200px;overflow-y:auto;"></div>
+        </div>
+
+        <div class="sync-section">
           <div class="sync-section-title"><span>手动导入 / 导出</span></div>
           <div class="sync-actions">
             <button id="sync-export-file">导出到文件</button>
@@ -513,6 +573,19 @@
           </div>
         </div>
       </div>
+    </div>
+
+    <div id="lan-tabs-panel" class="panel hidden">
+      <div class="panel-header">
+        <span>同步设备 - 标签页</span>
+        <span class="panel-close" data-close="lan-tabs">✕</span>
+      </div>
+      <div class="lan-tabs-bar">
+        <span>设备</span>
+        <select id="lan-tabs-device-select"></select>
+        <button id="lan-tabs-refresh">刷新</button>
+      </div>
+      <div id="lan-tabs-list" class="panel-body" style="padding:0;"></div>
     </div>
 
     <div id="import-mode-panel" class="panel hidden">
