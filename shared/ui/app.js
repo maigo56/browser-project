@@ -50,7 +50,21 @@
     webdavTest: () => Promise.resolve({ ok: false, error: '当前平台不支持' }),
     webdavUpload: () => Promise.resolve({ ok: false, error: '当前平台不支持' }),
     webdavListDevices: () => Promise.resolve({ ok: false, error: '当前平台不支持' }),
-    webdavPull: () => Promise.resolve({ ok: false, error: '当前平台不支持' })
+    webdavPull: () => Promise.resolve({ ok: false, error: '当前平台不支持' }),
+    lanStartServer: () => Promise.resolve({ ok: false, error: '当前平台不支持' }),
+    lanStopServer: () => Promise.resolve({ ok: false, error: '当前平台不支持' }),
+    lanGetStatus: () => Promise.resolve({ running: false, port: 0, token: '', ips: [] }),
+    lanGetConfig: () => Promise.resolve({ autoPush: false, serverPort: 18080 }),
+    lanSetConfig: (cfg) => Promise.resolve(cfg || { autoPush: false, serverPort: 18080 }),
+    lanListDevices: () => Promise.resolve([]),
+    lanPing: () => Promise.resolve({ ok: false, error: '当前平台不支持' }),
+    lanConnect: () => Promise.resolve({ ok: false, error: '当前平台不支持' }),
+    lanPullData: () => Promise.resolve({ ok: false, error: '当前平台不支持' }),
+    lanPushData: () => Promise.resolve({ ok: false, error: '当前平台不支持' }),
+    lanGetTabs: () => Promise.resolve({ ok: false, error: '当前平台不支持' }),
+    lanCloseTab: () => Promise.resolve({ ok: false, error: '当前平台不支持' }),
+    lanRemoveDevice: () => Promise.resolve([]),
+    onLanDataImported: () => () => {}
   };
   function buildAndroidShell(bridge) {
     const listeners = { navState: [], progress: [], downloadDone: [], downloadBlocked: [], ttsState: [], ttsBlockState: [], ttsVoices: [], tabsUpdated: [] };
@@ -74,6 +88,24 @@
           window.__androidWebdavPending = null;
           fn(r);
         }
+      } catch (e) {}
+    };
+
+    window.__androidLanResult = function (json) {
+      try {
+        const r = JSON.parse(json);
+        if (window.__androidLanPending) {
+          const fn = window.__androidLanPending;
+          window.__androidLanPending = null;
+          fn(r);
+        }
+      } catch (e) {}
+    };
+
+    window.__androidLanDataImported = function (json) {
+      try {
+        const r = JSON.parse(json);
+        emit('lanDataImported', r);
       } catch (e) {}
     };
 
@@ -355,7 +387,63 @@
           if (r.ok && r.pending) { return new Promise((resolve) => { window.__androidWebdavPending = resolve; }); }
           return Promise.resolve(r || { ok: false, error: '解析失败' });
         } catch (e) { return Promise.resolve({ ok: false, error: e.message || '拉取失败' }); }
-      }
+      },
+      lanStartServer: (port) => { try { return Promise.resolve(JSON.parse(bridge.lanStartServer(port || 18080))); } catch (e) { return Promise.resolve({ ok: false, error: e.message || '启动失败' }); } },
+      lanStopServer: () => { try { return Promise.resolve(JSON.parse(bridge.lanStopServer())); } catch (e) { return Promise.resolve({ ok: false, error: e.message || '停止失败' }); } },
+      lanGetStatus: () => { try { return Promise.resolve(JSON.parse(bridge.lanGetStatus())); } catch (e) { return Promise.resolve({ running: false, port: 0, token: '', ips: [] }); } },
+      lanGetConfig: () => { try { return Promise.resolve(JSON.parse(bridge.lanGetConfig())); } catch (e) { return Promise.resolve({ autoPush: false, serverPort: 18080 }); } },
+      lanSetConfig: (cfg) => { try { return Promise.resolve(JSON.parse(bridge.lanSetConfig(JSON.stringify(cfg || {})))); } catch (e) { return Promise.resolve(cfg || {}); } },
+      lanListDevices: () => { try { return Promise.resolve(parseTabs(bridge.lanListDevices())); } catch (e) { return Promise.resolve([]); } },
+      lanRemoveDevice: (deviceId) => { try { return Promise.resolve(parseTabs(bridge.lanRemoveDevice(deviceId || ''))); } catch (e) { return Promise.resolve([]); } },
+      lanPing: (host, port) => {
+        try {
+          const s = bridge.lanPing(host || '', port || 0);
+          const r = JSON.parse(s);
+          if (r.ok && r.pending) { return new Promise((resolve) => { window.__androidLanPending = resolve; }); }
+          return Promise.resolve(r || { ok: false, error: '解析失败' });
+        } catch (e) { return Promise.resolve({ ok: false, error: e.message || '连接失败' }); }
+      },
+      lanConnect: (host, port, token) => {
+        try {
+          const s = bridge.lanConnect(host || '', port || 0, token || '');
+          const r = JSON.parse(s);
+          if (r.ok && r.pending) { return new Promise((resolve) => { window.__androidLanPending = resolve; }); }
+          return Promise.resolve(r || { ok: false, error: '解析失败' });
+        } catch (e) { return Promise.resolve({ ok: false, error: e.message || '连接失败' }); }
+      },
+      lanPullData: (deviceId) => {
+        try {
+          const s = bridge.lanPullData(deviceId || '');
+          const r = JSON.parse(s);
+          if (r.ok && r.pending) { return new Promise((resolve) => { window.__androidLanPending = resolve; }); }
+          return Promise.resolve(r || { ok: false, error: '解析失败' });
+        } catch (e) { return Promise.resolve({ ok: false, error: e.message || '拉取失败' }); }
+      },
+      lanPushData: (deviceId) => {
+        try {
+          const s = bridge.lanPushData(deviceId || '');
+          const r = JSON.parse(s);
+          if (r.ok && r.pending) { return new Promise((resolve) => { window.__androidLanPending = resolve; }); }
+          return Promise.resolve(r || { ok: false, error: '解析失败' });
+        } catch (e) { return Promise.resolve({ ok: false, error: e.message || '推送失败' }); }
+      },
+      lanGetTabs: (deviceId) => {
+        try {
+          const s = bridge.lanGetTabs(deviceId || '');
+          const r = JSON.parse(s);
+          if (r.ok && r.pending) { return new Promise((resolve) => { window.__androidLanPending = resolve; }); }
+          return Promise.resolve(r || { ok: false, error: '解析失败' });
+        } catch (e) { return Promise.resolve({ ok: false, error: e.message || '获取标签失败' }); }
+      },
+      lanCloseTab: (deviceId, tabId) => {
+        try {
+          const s = bridge.lanCloseTab(deviceId || '', tabId || 0);
+          const r = JSON.parse(s);
+          if (r.ok && r.pending) { return new Promise((resolve) => { window.__androidLanPending = resolve; }); }
+          return Promise.resolve(r || { ok: false, error: '解析失败' });
+        } catch (e) { return Promise.resolve({ ok: false, error: e.message || '关闭失败' }); }
+      },
+      onLanDataImported: sub('lanDataImported')
     };
   }
 
@@ -452,6 +540,21 @@
   const conflictsBatchRemote = $('conflicts-batch-remote');
   const syncOpenConflicts = $('sync-open-conflicts');
   const syncConflictsCount = $('sync-conflicts-count');
+  const lanStatusLine = $('lan-status-line');
+  const lanPortInput = $('lan-port-input');
+  const lanStartBtn = $('lan-start-btn');
+  const lanStopBtn = $('lan-stop-btn');
+  const lanCopyTokenBtn = $('lan-copy-token');
+  const lanAutoPush = $('lan-auto-push');
+  const lanConnectHost = $('lan-connect-host');
+  const lanConnectPort = $('lan-connect-port');
+  const lanConnectToken = $('lan-connect-token');
+  const lanConnectBtn = $('lan-connect-btn');
+  const lanDevicesList = $('lan-devices-list');
+  const lanTabsPanel = $('lan-tabs-panel');
+  const lanTabsDeviceSelect = $('lan-tabs-device-select');
+  const lanTabsRefresh = $('lan-tabs-refresh');
+  const lanTabsList = $('lan-tabs-list');
   const bookmarkEditPanel = $('bookmark-edit-panel');
   const bmEditTitle = $('bm-edit-title');
   const bmEditName = $('bm-edit-name');
@@ -690,6 +793,7 @@
     if (syncPanel) syncPanel.classList.toggle('hidden', name !== 'sync');
     if (importModePanel) importModePanel.classList.toggle('hidden', name !== 'import-mode');
     if (conflictsPanel) conflictsPanel.classList.toggle('hidden', name !== 'conflicts');
+    if (lanTabsPanel) lanTabsPanel.classList.toggle('hidden', name !== 'lan-tabs');
     syncUiHeight();
     if (name === 'bookmark') {
       if (bmManageMode) toggleBmManageMode(false);
@@ -702,6 +806,7 @@
     if (name === 'folder-edit') renderFolderEdit();
     if (name === 'sync') renderSyncPanel();
     if (name === 'conflicts') renderConflicts();
+    if (name === 'lan-tabs') startLanTabsPanel();
   }
 
   async function closePanel() {
@@ -733,6 +838,8 @@
       if (syncPanel) syncPanel.classList.toggle('hidden', prev !== 'sync');
       if (importModePanel) importModePanel.classList.toggle('hidden', prev !== 'import-mode');
       if (conflictsPanel) conflictsPanel.classList.toggle('hidden', prev !== 'conflicts');
+      if (lanTabsPanel) lanTabsPanel.classList.toggle('hidden', prev !== 'lan-tabs');
+      if (closingName === 'lan-tabs') stopLanTabsPanel();
       if (prev === 'bookmark') renderBookmarks();
       const _ov = pendingParentOverride;
       pendingParentOverride = null;
@@ -769,6 +876,8 @@
     if (syncPanel) syncPanel.classList.add('hidden');
     if (importModePanel) importModePanel.classList.add('hidden');
     if (conflictsPanel) conflictsPanel.classList.add('hidden');
+    if (lanTabsPanel) lanTabsPanel.classList.add('hidden');
+    if (closingName === 'lan-tabs') stopLanTabsPanel();
     promptCallback = null;
     if (closingName === 'conflicts' && typeof shell.pruneResolvedConflicts === 'function') {
       try { await shell.pruneResolvedConflicts(); } catch (e) {}
@@ -1009,6 +1118,12 @@
       if (syncWebdavStatus) syncWebdavStatus.textContent = '';
       if (syncRemoteList) { syncRemoteList.classList.add('hidden'); syncRemoteList.innerHTML = ''; }
       if (typeof updateSyncConflictsCount === 'function') updateSyncConflictsCount();
+      if (typeof refreshLanStatus === 'function') refreshLanStatus();
+      if (typeof refreshLanDevices === 'function') refreshLanDevices();
+      if (lanAutoPush && typeof shell.lanGetConfig === 'function') {
+        const lanCfg = await shell.lanGetConfig().catch(() => ({ autoPush: false, serverPort: 18080 }));
+        lanAutoPush.checked = !!lanCfg.autoPush;
+      }
     } catch (e) {}
   }
 
@@ -1192,6 +1307,289 @@
 
   if (syncImportFileBtn) syncImportFileBtn.addEventListener('click', () => doImportStart('file'));
   if (syncImportClipBtn) syncImportClipBtn.addEventListener('click', () => doImportStart('clip'));
+
+  // ── 局域网同步 ──
+  let lanTabsPollTimer = null;
+
+  function renderLanStatus(status) {
+    if (!lanStatusLine) return;
+    if (status && status.running) {
+      const ipList = Array.isArray(status.ips) && status.ips.length ? status.ips.map(i => i.address + ':' + status.port).join(' / ') : ('端口 ' + status.port);
+      lanStatusLine.innerHTML = '本机服务：<strong>运行中</strong><br>地址：' + ipList + '<br>配对码：' + (status.token || '');
+      if (lanPortInput) lanPortInput.disabled = true;
+    } else {
+      lanStatusLine.innerHTML = '本机服务：<strong>未启动</strong>';
+      if (lanPortInput) lanPortInput.disabled = false;
+    }
+  }
+
+  async function refreshLanStatus() {
+    if (typeof shell.lanGetStatus !== 'function') return;
+    const st = await shell.lanGetStatus().catch(() => ({ running: false }));
+    renderLanStatus(st);
+    return st;
+  }
+
+  function renderLanDevices(devices) {
+    if (!lanDevicesList) return;
+    lanDevicesList.innerHTML = '';
+    if (!devices || !devices.length) {
+      const empty = document.createElement('div');
+      empty.className = 'lan-empty';
+      empty.textContent = '还没有已配对的设备';
+      lanDevicesList.appendChild(empty);
+      return;
+    }
+    devices.forEach(dev => {
+      const item = document.createElement('div');
+      item.className = 'lan-device';
+      const main = document.createElement('div');
+      main.className = 'lan-device-main';
+      const name = document.createElement('div');
+      name.className = 'lan-device-name';
+      name.textContent = dev.name || ('设备-' + (dev.id || '').substring(0, 6));
+      const meta = document.createElement('div');
+      meta.className = 'lan-device-meta';
+      meta.textContent = (dev.host || '') + ':' + (dev.port || '') + ' · 已配对';
+      main.appendChild(name);
+      main.appendChild(meta);
+      const actions = document.createElement('div');
+      actions.className = 'lan-device-actions';
+      const pullBtn = document.createElement('button');
+      pullBtn.textContent = '拉取';
+      pullBtn.title = '拉取对方数据';
+      pullBtn.addEventListener('click', async () => {
+        if (typeof shell.lanPullData !== 'function') return;
+        toast('正在拉取 ' + (dev.name || '') + ' 的数据...', 2000);
+        const r = await shell.lanPullData(dev.id).catch(() => ({ ok: false, error: '未知错误' }));
+        if (!r || !r.ok) { toast('拉取失败：' + ((r && r.error) || '未知错误'), 3000); return; }
+        if (!r.payload || !r.payload.data) { toast('数据格式无效', 2500); return; }
+        pendingImportPayload = r.payload;
+        pendingImportSource = 'lan';
+        openPanel('import-mode', 'sync');
+      });
+      const pushBtn = document.createElement('button');
+      pushBtn.textContent = '推送';
+      pushBtn.title = '推送本机数据给对方';
+      pushBtn.addEventListener('click', async () => {
+        if (typeof shell.lanPushData !== 'function') return;
+        toast('正在推送数据到 ' + (dev.name || '') + '...', 2000);
+        const r = await shell.lanPushData(dev.id).catch(() => ({ ok: false, error: '未知错误' }));
+        if (r && r.ok) toast('已推送到 ' + (dev.name || ''), 2500);
+        else toast('推送失败：' + ((r && r.error) || '未知错误'), 3000);
+      });
+      const removeBtn = document.createElement('button');
+      removeBtn.textContent = '移除';
+      removeBtn.className = 'danger';
+      removeBtn.title = '移除已配对设备';
+      removeBtn.addEventListener('click', async () => {
+        if (!window.confirm('移除设备「' + (dev.name || '') + '」？')) return;
+        if (typeof shell.lanRemoveDevice !== 'function') return;
+        const list = await shell.lanRemoveDevice(dev.id).catch(() => []);
+        renderLanDevices(list);
+      });
+      actions.appendChild(pullBtn);
+      actions.appendChild(pushBtn);
+      actions.appendChild(removeBtn);
+      item.appendChild(main);
+      item.appendChild(actions);
+      lanDevicesList.appendChild(item);
+    });
+  }
+
+  async function refreshLanDevices() {
+    if (typeof shell.lanListDevices !== 'function') return;
+    const list = await shell.lanListDevices().catch(() => []);
+    renderLanDevices(list);
+  }
+
+  if (lanStartBtn) {
+    lanStartBtn.addEventListener('click', async () => {
+      if (typeof shell.lanStartServer !== 'function') { toast('当前平台不支持', 2000); return; }
+      const port = lanPortInput ? (parseInt(lanPortInput.value, 10) || 18080) : 18080;
+      const r = await shell.lanStartServer(port).catch(() => ({ ok: false, error: '未知错误' }));
+      if (r && r.ok) {
+        toast('本机服务已启动 · 端口 ' + r.port, 2500);
+        renderLanStatus({ running: true, port: r.port, token: r.token, ips: r.ips });
+      } else {
+        toast('启动失败：' + ((r && r.error) || '未知错误'), 3000);
+      }
+    });
+  }
+  if (lanStopBtn) {
+    lanStopBtn.addEventListener('click', async () => {
+      if (typeof shell.lanStopServer !== 'function') return;
+      await shell.lanStopServer().catch(() => {});
+      toast('本机服务已停止', 2000);
+      renderLanStatus({ running: false });
+    });
+  }
+  if (lanCopyTokenBtn) {
+    lanCopyTokenBtn.addEventListener('click', async () => {
+      const st = await shell.lanGetStatus().catch(() => null);
+      if (!st || !st.token) { toast('本机服务未启动，无配对码可复制', 2500); return; }
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(st.token);
+        } else {
+          const ta = document.createElement('textarea');
+          ta.value = st.token;
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand('copy');
+          document.body.removeChild(ta);
+        }
+        toast('配对码已复制', 2000);
+      } catch (e) {
+        toast('复制失败：' + (e && e.message ? e.message : e), 2500);
+      }
+    });
+  }
+  if (lanAutoPush) {
+    lanAutoPush.addEventListener('change', async () => {
+      if (typeof shell.lanSetConfig !== 'function') return;
+      await shell.lanSetConfig({ autoPush: lanAutoPush.checked, serverPort: lanPortInput ? (parseInt(lanPortInput.value, 10) || 18080) : 18080 }).catch(() => {});
+    });
+  }
+  if (lanConnectBtn) {
+    lanConnectBtn.addEventListener('click', async () => {
+      if (typeof shell.lanConnect !== 'function') { toast('当前平台不支持', 2000); return; }
+      const host = (lanConnectHost && lanConnectHost.value.trim()) || '';
+      const port = lanConnectPort ? (parseInt(lanConnectPort.value, 10) || 18080) : 18080;
+      const token = (lanConnectToken && lanConnectToken.value.trim()) || '';
+      if (!host) { toast('请输入对方 IP', 2000); return; }
+      if (!token) { toast('请输入配对码', 2000); return; }
+      toast('正在连接 ' + host + ':' + port + ' ...', 2000);
+      const r = await shell.lanConnect(host, port, token).catch(() => ({ ok: false, error: '未知错误' }));
+      if (r && r.ok) {
+        toast('已连接 ' + ((r.device && r.device.name) || host), 2500);
+        if (lanConnectToken) lanConnectToken.value = '';
+        refreshLanDevices();
+      } else {
+        toast('连接失败：' + ((r && r.error) || '未知错误'), 3000);
+      }
+    });
+  }
+
+  if (typeof shell.onLanDataImported === 'function') {
+    shell.onLanDataImported((result) => {
+      if (!result || !result.ok) return;
+      const stats = result.stats || {};
+      const conflicts = Array.isArray(result.conflicts) ? result.conflicts.length : 0;
+      let msg = '收到对方推送的数据';
+      msg += ' · 书签 ' + (stats.bookmarks || 0) + ' · 历史 ' + (stats.history || 0);
+      if (conflicts > 0) msg += ' · ' + conflicts + ' 项冲突';
+      toast(msg, 4500);
+      renderBookmarks();
+      updateBookmarkButtonState();
+      if (typeof updateSyncConflictsCount === 'function') updateSyncConflictsCount();
+    });
+  }
+
+  async function renderLanTabsPanel() {
+    if (!lanTabsList) return;
+    const devId = lanTabsDeviceSelect ? lanTabsDeviceSelect.value : '';
+    if (!devId) {
+      lanTabsList.innerHTML = '<div class="lan-empty">还没有已配对的设备</div>';
+      return;
+    }
+    if (typeof shell.lanGetTabs !== 'function') {
+      lanTabsList.innerHTML = '<div class="lan-empty">当前平台不支持</div>';
+      return;
+    }
+    const r = await shell.lanGetTabs(devId).catch(() => ({ ok: false, error: '未知错误' }));
+    if (!r || !r.ok) {
+      lanTabsList.innerHTML = '<div class="lan-empty">连接失败：' + ((r && r.error) || '未知错误') + '</div>';
+      return;
+    }
+    const tabsList = Array.isArray(r.tabs) ? r.tabs : [];
+    lanTabsList.innerHTML = '';
+    if (!tabsList.length) {
+      const empty = document.createElement('div');
+      empty.className = 'lan-empty';
+      empty.textContent = '对方没有打开的标签页';
+      lanTabsList.appendChild(empty);
+      return;
+    }
+    tabsList.forEach(t => {
+      const item = document.createElement('div');
+      item.className = 'lan-tab-item' + (t.active ? ' active' : '');
+      const main = document.createElement('div');
+      main.className = 'lan-tab-main';
+      const title = document.createElement('div');
+      title.className = 'lan-tab-title';
+      title.textContent = t.title || '未命名';
+      title.title = t.title || '';
+      const url = document.createElement('div');
+      url.className = 'lan-tab-url';
+      url.textContent = t.url || '';
+      url.title = t.url || '';
+      main.appendChild(title);
+      main.appendChild(url);
+      const closeBtn = document.createElement('span');
+      closeBtn.className = 'lan-tab-close';
+      closeBtn.textContent = '✕';
+      closeBtn.title = '关闭对方标签页';
+      closeBtn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        if (!window.confirm('关闭对方设备的这个标签页？')) return;
+        if (typeof shell.lanCloseTab !== 'function') return;
+        const cr = await shell.lanCloseTab(devId, t.id).catch(() => ({ ok: false, error: '未知错误' }));
+        if (cr && cr.ok) {
+          toast('已关闭对方标签页', 2000);
+          renderLanTabsPanel();
+        } else {
+          toast('关闭失败：' + ((cr && cr.error) || '未知错误'), 3000);
+        }
+      });
+      item.appendChild(main);
+      item.appendChild(closeBtn);
+      item.addEventListener('click', () => {
+        if (t.url && typeof shell.createTab === 'function') {
+          shell.createTab(t.url).catch(() => {});
+          closePanel();
+        }
+      });
+      lanTabsList.appendChild(item);
+    });
+  }
+
+  async function startLanTabsPanel() {
+    if (!lanTabsDeviceSelect) return;
+    if (typeof shell.lanListDevices !== 'function') return;
+    const list = await shell.lanListDevices().catch(() => []);
+    const current = lanTabsDeviceSelect.value;
+    lanTabsDeviceSelect.innerHTML = '';
+    if (!list || !list.length) {
+      if (lanTabsList) lanTabsList.innerHTML = '<div class="lan-empty">还没有已配对的设备，请先在数据同步面板中配对</div>';
+      return;
+    }
+    list.forEach(d => {
+      const opt = document.createElement('option');
+      opt.value = d.id;
+      opt.textContent = d.name || ('设备-' + (d.id || '').substring(0, 6));
+      lanTabsDeviceSelect.appendChild(opt);
+    });
+    if (current && Array.from(lanTabsDeviceSelect.options).some(o => o.value === current)) {
+      lanTabsDeviceSelect.value = current;
+    }
+    renderLanTabsPanel();
+    if (lanTabsPollTimer) clearInterval(lanTabsPollTimer);
+    lanTabsPollTimer = setInterval(() => {
+      if (panelOpen === 'lan-tabs') renderLanTabsPanel();
+    }, 3000);
+  }
+
+  function stopLanTabsPanel() {
+    if (lanTabsPollTimer) { clearInterval(lanTabsPollTimer); lanTabsPollTimer = null; }
+  }
+
+  if (lanTabsDeviceSelect) {
+    lanTabsDeviceSelect.addEventListener('change', () => renderLanTabsPanel());
+  }
+  if (lanTabsRefresh) {
+    lanTabsRefresh.addEventListener('click', () => renderLanTabsPanel());
+  }
   if (importModeMergeBtn) importModeMergeBtn.addEventListener('click', () => doImportApply('merge'));
   if (importModeOverwriteBtn) importModeOverwriteBtn.addEventListener('click', () => doImportApply('overwrite'));
 
