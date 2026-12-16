@@ -167,6 +167,7 @@ class MainActivity : Activity() {
         }
         initTts(null)
         startPeriodicSync()
+        setupWebdavUploaders()
     }
 
     @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
@@ -1100,6 +1101,236 @@ class MainActivity : Activity() {
         return result
     }
 
+    // ── WebDAV 客户端（同步方法，必须在后台线程调用）──
+    private fun buildWebdavUrl(cfg: JSONObject, suffix: String?): String {
+        var base = cfg.optString("url", "").trim()
+        if (base.isEmpty()) return ""
+        if (!base.endsWith("/")) base += "/"
+        var dir = cfg.optString("remoteDir", "portablebrowser/").trim()
+        while (dir.startsWith("/")) dir = dir.substring(1)
+        if (dir.isNotEmpty() && !dir.endsWith("/")) dir += "/"
+        val s = (suffix ?: "").replace(Regex("^/+"), "")
+        return base + dir + s
+    }
+
+    private fun webdavRequestSync(cfg: JSONObject, method: String, fullUrl: String, body: String?, extraHeaders: Map<String, String>?): Triple<Boolean, Int, String> {
+        var conn: java.net.HttpURLConnection? = null
+        return try {
+            val url = java.net.URL(fullUrl)
+            conn = url.openConnection() as java.net.HttpURLConnection
+            conn.requestMethod = method
+            conn.connectTimeout = 15000
+            conn.readTimeout = 15000
+            conn.instanceFollowRedirects = true
+            val auth = android.util.Base64.encodeToString(
+                (cfg.optString("username", "") + ":" + cfg.optString("password", "")).toByteArray(Charsets.UTF_8),
+                android.util.Base64.NO_WRAP
+            )
+            conn.setRequestProperty("Authorization", "Basic $auth")
+            conn.setRequestProperty("User-Agent", "PortableBrowser/0.4")
+            extraHeaders?.forEach { (k, v) -> conn.setRequestProperty(k, v) }
+            if (body != null) {
+                conn.doOutput = true
+                if (extraHeaders == null || !extraHeaders.containsKey("Content-Type")) {
+                    conn.setRequestProperty("Content-Type", "application/octet-stream")
+                }
+                conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            }
+            val status = conn.responseCode
+            val stream = if (status in 200..299) conn.inputStream else conn.errorStream
+            val text = try { stream?.bufferedReader()?.use { it.readText() } ?: "" } catch (e: Exception) { "" }
+            Triple(status in 200..299, status, text)
+        } catch (e: Exception) {
+            Log.w("BrowserBridge", "[webdav] request error: " + (e.message ?: "unknown"))
+            Triple(false, 0, e.message ?: "网络错误")
+        } finally {
+            try { conn?.disconnect() } catch (e: Exception) {}
+        }
+    }
+
+    private fun webdavEnsureDir(cfg: JSONObject, suffix: String?): Boolean {
+        val url = buildWebdavUrl(cfg, suffix)
+        if (url.isEmpty()) return false
+        val (ok, status, _) = webdavRequestSync(cfg, "MKCOL", url, null, null)
+        return ok || status == 405 || status == 301 || status == 409
+    }
+
+    private fun webdavTestSync(): JSONObject {
+        val result = JSONObject()
+        try {
+            val cfg = readWebdav()
+            val base = cfg.optString("url", "").trim()
+            if (base.isEmpty()) {
+                result.put("ok", false)
+                result.put("error", "未配置服务器地址")
+                return result
+            }
+            val baseUrl = if (base.endsWith("/")) base else "$base/"
+            val (ok, status, _) = webdavRequestSync(cfg, "PROPFIND", baseUrl, null, mapOf("Depth" to "0"))
+            if (ok) {
+                result.put("ok", true)
+            } else if (status == 401 || status == 403) {
+                result.put("ok", false)
+                result.put("error", "认证失败（用户名或密码错误）")
+            } else if (status == 404) {
+                result.put("ok", false)
+                result.put("error", "路径不存在（404）")
+            } else {
+                result.put("ok", false)
+                result.put("error", "连接失败（HTTP " + status + "）")
+            }
+        } catch (e: Exception) {
+            result.put("ok", false)
+            result.put("error", e.message ?: "测试失败")
+        }
+        return result
+    }
+
+    private fun webdavUploadSync(): JSONObject {
+        val result = JSONObject()
+        try {
+            val cfg = readWebdav()
+            if (cfg.optString("url", "").trim().isEmpty()) {
+                result.put("ok", false)
+                result.put("error", "未配置 WebDAV")
+                return result
+            }
+            if (!webdavEnsureDir(cfg, "")) {
+                result.put("ok", false)
+                result.put("error", "无法创建远端目录")
+                return result
+            }
+            if (!webdavEnsureDir(cfg, "devices/")) {
+                result.put("ok", false)
+                result.put("error", "无法创建 devices 目录")
+                return result
+            }
+            val d = readDeviceInfo()
+            val deviceId = d.optString("deviceId", "unknown")
+            val fileName = "$deviceId.json"
+            val payload = collectSyncPayload()
+            val body = payload.toString(2)
+            val url = buildWebdavUrl(cfg, "devices/$fileName")
+            val (ok, status, _) = webdavRequestSync(cfg, "PUT", url, body, mapOf("Content-Type" to "application/json"))
+            if (ok) {
+                result.put("ok", true)
+                result.put("url", url)
+                result.put("deviceId", deviceId)
+            } else {
+                result.put("ok", false)
+                result.put("error", "上传失败（HTTP " + status + "）")
+            }
+        } catch (e: Exception) {
+            result.put("ok", false)
+            result.put("error", e.message ?: "上传失败")
+        }
+        return result
+    }
+
+    private fun webdavListDevicesSync(): JSONObject {
+        val result = JSONObject()
+        try {
+            val cfg = readWebdav()
+            if (cfg.optString("url", "").trim().isEmpty()) {
+                result.put("ok", false)
+                result.put("error", "未配置 WebDAV")
+                return result
+            }
+            val url = buildWebdavUrl(cfg, "devices/")
+            val (ok, status, body) = webdavRequestSync(cfg, "PROPFIND", url, null, mapOf("Depth" to "1"))
+            if (!ok) {
+                result.put("ok", false)
+                result.put("error", "列目录失败（HTTP " + status + "）")
+                return result
+            }
+            val devices = JSONArray()
+            val self = readDeviceInfo().optString("deviceId", "")
+            val re = Regex("<(?:[a-zA-Z0-9]+:)?href>([^<]+)</(?:[a-zA-Z0-9]+:)?href>")
+            val matches = re.findAll(body)
+            val seen = mutableSetOf<String>()
+            for (m in matches) {
+                val href = m.groupValues[1]
+                if (!href.endsWith(".json")) continue
+                val name = try { java.net.URLDecoder.decode(href.split("/").lastOrNull() ?: "", "UTF-8") } catch (e: Exception) { href.split("/").lastOrNull() ?: "" }
+                if (!name.endsWith(".json")) continue
+                val deviceId = name.substring(0, name.length - 5)
+                if (deviceId.isEmpty() || deviceId == self || seen.contains(deviceId)) continue
+                seen.add(deviceId)
+                val obj = JSONObject()
+                obj.put("deviceId", deviceId)
+                obj.put("fileName", name)
+                obj.put("href", href)
+                devices.put(obj)
+            }
+            result.put("ok", true)
+            result.put("devices", devices)
+        } catch (e: Exception) {
+            result.put("ok", false)
+            result.put("error", e.message ?: "列目录失败")
+        }
+        return result
+    }
+
+    private fun webdavPullSync(deviceId: String?): JSONObject {
+        val result = JSONObject()
+        try {
+            if (deviceId.isNullOrBlank()) {
+                result.put("ok", false)
+                result.put("error", "设备 ID 为空")
+                return result
+            }
+            val cfg = readWebdav()
+            if (cfg.optString("url", "").trim().isEmpty()) {
+                result.put("ok", false)
+                result.put("error", "未配置 WebDAV")
+                return result
+            }
+            val url = buildWebdavUrl(cfg, "devices/$deviceId.json")
+            val (ok, status, body) = webdavRequestSync(cfg, "GET", url, null, null)
+            if (!ok) {
+                result.put("ok", false)
+                result.put("error", "下载失败（HTTP " + status + "）")
+                return result
+            }
+            val payload = JSONObject(body)
+            result.put("ok", true)
+            result.put("payload", payload)
+        } catch (e: Exception) {
+            result.put("ok", false)
+            result.put("error", "解析失败：" + (e.message ?: "未知"))
+        }
+        return result
+    }
+
+    private fun setupWebdavUploaders() {
+        webdavUploader = {
+            Thread {
+                try {
+                    val cfg = readWebdav()
+                    if (cfg.optString("url", "").trim().isNotEmpty()) {
+                        val r = webdavUploadSync()
+                        if (!r.optBoolean("ok", false)) Log.w("BrowserBridge", "[webdav auto] " + r.optString("error", "failed"))
+                    }
+                } catch (e: Exception) {
+                    Log.w("BrowserBridge", "[webdav auto] error: " + (e.message ?: "unknown"))
+                }
+            }.start()
+        }
+        webdavUploaderSync = {
+            Thread {
+                try {
+                    val cfg = readWebdav()
+                    if (cfg.optString("url", "").trim().isNotEmpty()) {
+                        val r = webdavUploadSync()
+                        if (!r.optBoolean("ok", false)) Log.w("BrowserBridge", "[webdav exit] " + r.optString("error", "failed"))
+                    }
+                } catch (e: Exception) {
+                    Log.w("BrowserBridge", "[webdav exit] error: " + (e.message ?: "unknown"))
+                }
+            }.start()
+        }
+    }
+
     private fun readSettings(): JSONObject {
         val s = prefs.getString("settings", "{}") ?: "{}"
         return try { JSONObject(s) } catch (e: Exception) { JSONObject() }
@@ -1897,6 +2128,54 @@ class MainActivity : Activity() {
         fun contextOpenNewTab(url: String?): Int {
             if (url.isNullOrBlank()) return -1
             return createTab(url, background = true)
+        }
+
+        @JavascriptInterface
+        fun webdavTest(): String {
+            val pending = JSONObject()
+            pending.put("ok", true)
+            pending.put("pending", true)
+            Thread {
+                val result = webdavTestSync()
+                evalUi("window.__androidWebdavResult && window.__androidWebdavResult(" + JSONObject.quote(result.toString()) + ");")
+            }.start()
+            return pending.toString()
+        }
+
+        @JavascriptInterface
+        fun webdavUpload(): String {
+            val pending = JSONObject()
+            pending.put("ok", true)
+            pending.put("pending", true)
+            Thread {
+                val result = webdavUploadSync()
+                evalUi("window.__androidWebdavResult && window.__androidWebdavResult(" + JSONObject.quote(result.toString()) + ");")
+            }.start()
+            return pending.toString()
+        }
+
+        @JavascriptInterface
+        fun webdavListDevices(): String {
+            val pending = JSONObject()
+            pending.put("ok", true)
+            pending.put("pending", true)
+            Thread {
+                val result = webdavListDevicesSync()
+                evalUi("window.__androidWebdavResult && window.__androidWebdavResult(" + JSONObject.quote(result.toString()) + ");")
+            }.start()
+            return pending.toString()
+        }
+
+        @JavascriptInterface
+        fun webdavPull(deviceId: String?): String {
+            val pending = JSONObject()
+            pending.put("ok", true)
+            pending.put("pending", true)
+            Thread {
+                val result = webdavPullSync(deviceId)
+                evalUi("window.__androidWebdavResult && window.__androidWebdavResult(" + JSONObject.quote(result.toString()) + ");")
+            }.start()
+            return pending.toString()
         }
 
         @JavascriptInterface
