@@ -46,7 +46,7 @@ contextBridge.exposeInMainWorld('browserShell', {
   webdavTest: () => ipcRenderer.invoke('webdav:test'),
   webdavUpload: () => ipcRenderer.invoke('webdav:upload'),
   webdavListDevices: () => ipcRenderer.invoke('webdav:list-devices'),
-  webdavPull: (deviceId) => ipcRenderer.invoke('webdav:pull', deviceId),
+  webdavPull: (deviceId, fileName) => ipcRenderer.invoke('webdav:pull', deviceId, fileName),
   resolveConflictItem: (conflictId, itemId, choice) => ipcRenderer.invoke('sync:resolve-conflict-item', conflictId, itemId, choice),
 
   // 开发者工具
