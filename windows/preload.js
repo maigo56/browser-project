@@ -47,6 +47,27 @@ contextBridge.exposeInMainWorld('browserShell', {
   webdavUpload: () => ipcRenderer.invoke('webdav:upload'),
   webdavListDevices: () => ipcRenderer.invoke('webdav:list-devices'),
   webdavPull: (deviceId, fileName) => ipcRenderer.invoke('webdav:pull', deviceId, fileName),
+
+  // 局域网服务端
+  lanStartServer: (port) => ipcRenderer.invoke('lan:start-server', port),
+  lanStopServer: () => ipcRenderer.invoke('lan:stop-server'),
+  lanGetStatus: () => ipcRenderer.invoke('lan:get-status'),
+  onLanDataImported: (callback) => {
+    if (typeof callback !== 'function') return () => {};
+    const listener = (_event, result) => callback(result);
+    ipcRenderer.on('lan:data-imported', listener);
+    return () => ipcRenderer.removeListener('lan:data-imported', listener);
+  },
+
+  // 局域网客户端
+  lanPing: (host, port) => ipcRenderer.invoke('lan:ping', host, port),
+  lanConnect: (host, port, token) => ipcRenderer.invoke('lan:connect', host, port, token),
+  lanPullData: (deviceId) => ipcRenderer.invoke('lan:pull-data', deviceId),
+  lanPushData: (deviceId) => ipcRenderer.invoke('lan:push-data', deviceId),
+  lanGetTabs: (deviceId) => ipcRenderer.invoke('lan:get-tabs', deviceId),
+  lanCloseTab: (deviceId, tabId) => ipcRenderer.invoke('lan:close-tab', deviceId, tabId),
+  lanListDevices: () => ipcRenderer.invoke('lan:list-devices'),
+  lanRemoveDevice: (deviceId) => ipcRenderer.invoke('lan:remove-device', deviceId),
   resolveConflictItem: (conflictId, itemId, choice) => ipcRenderer.invoke('sync:resolve-conflict-item', conflictId, itemId, choice),
 
   // 开发者工具
