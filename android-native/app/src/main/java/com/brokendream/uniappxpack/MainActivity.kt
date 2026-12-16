@@ -761,6 +761,275 @@ class MainActivity : Activity() {
         prefs.edit().putString("device", obj.toString()).apply()
     }
 
+    // ── 局域网服务端 ──
+    private var lanServer: LanHttpServer? = null
+    private var lanServerPort = 0
+    @Volatile private var lanServerToken = ""
+
+    private inner class LanHttpServer(private val port: Int) {
+        private var serverSocket: java.net.ServerSocket? = null
+        private var acceptThread: Thread? = null
+        @Volatile var running = false
+        var token: String = ""
+
+        fun start(): Boolean {
+            return try {
+                serverSocket = java.net.ServerSocket()
+                serverSocket?.reuseAddress = true
+                serverSocket?.bind(java.net.InetSocketAddress(port))
+                token = java.util.UUID.randomUUID().toString().replace("-", "").take(32)
+                running = true
+                acceptThread = Thread {
+                    try {
+                        while (running) {
+                            val client = serverSocket?.accept() ?: break
+                            Thread { handleClient(client) }.start()
+                        }
+                    } catch (e: Exception) {
+                        if (running) Log.w("BrowserBridge", "[lanServer] accept error: " + (e.message ?: "unknown"))
+                    }
+                }.also { it.start() }
+                Log.d("BrowserBridge", "[lanServer] listening on " + port)
+                true
+            } catch (e: Exception) {
+                Log.e("BrowserBridge", "[lanServer] start failed: " + (e.message ?: "unknown"))
+                try { serverSocket?.close() } catch (x: Exception) {}
+                serverSocket = null
+                false
+            }
+        }
+
+        fun stop() {
+            running = false
+            try { serverSocket?.close() } catch (e: Exception) {}
+            serverSocket = null
+            acceptThread = null
+        }
+
+        private fun reasonPhrase(status: Int): String = when (status) {
+            200 -> "OK"
+            204 -> "No Content"
+            400 -> "Bad Request"
+            401 -> "Unauthorized"
+            404 -> "Not Found"
+            500 -> "Internal Server Error"
+            else -> "OK"
+        }
+
+        private fun handleClient(client: java.net.Socket) {
+            try {
+                client.soTimeout = 10000
+                val reader = java.io.BufferedReader(java.io.InputStreamReader(client.getInputStream(), Charsets.UTF_8))
+                val requestLine = reader.readLine() ?: return
+                val parts = requestLine.split(" ")
+                if (parts.size < 3) return
+                val method = parts[0].uppercase()
+                val path = parts[1].split("?")[0]
+                val headers = mutableMapOf<String, String>()
+                while (true) {
+                    val line = reader.readLine() ?: break
+                    if (line.isEmpty()) break
+                    val idx = line.indexOf(":")
+                    if (idx > 0) {
+                        val k = line.substring(0, idx).trim().lowercase()
+                        val v = line.substring(idx + 1).trim()
+                        headers[k] = v
+                    }
+                }
+                val contentLength = headers["content-length"]?.toIntOrNull() ?: 0
+                val body = if (contentLength > 0 && contentLength <= 5 * 1024 * 1024) {
+                    val buf = CharArray(contentLength)
+                    var read = 0
+                    while (read < contentLength) {
+                        val n = reader.read(buf, read, contentLength - read)
+                        if (n < 0) break
+                        read += n
+                    }
+                    String(buf, 0, read)
+                } else ""
+                val (status, responseBody) = dispatchLanRequest(method, path, headers, body)
+                val bodyBytes = responseBody.toByteArray(Charsets.UTF_8)
+                val headerStr = "HTTP/1.1 " + status + " " + reasonPhrase(status) + "\r\n" +
+                    "Content-Type: application/json; charset=utf-8\r\n" +
+                    "Content-Length: " + bodyBytes.size + "\r\n" +
+                    "Access-Control-Allow-Origin: *\r\n" +
+                    "Connection: close\r\n\r\n"
+                val output = client.getOutputStream()
+                output.write(headerStr.toByteArray(Charsets.UTF_8))
+                output.write(bodyBytes)
+                output.flush()
+            } catch (e: Exception) {
+                Log.w("BrowserBridge", "[lanServer] client error: " + (e.message ?: "unknown"))
+            } finally {
+                try { client.close() } catch (e: Exception) {}
+            }
+        }
+    }
+
+    private fun getLocalIps(): JSONArray {
+        val result = JSONArray()
+        try {
+            val ifaces = java.net.NetworkInterface.getNetworkInterfaces() ?: return result
+            while (ifaces.hasMoreElements()) {
+                val iface = ifaces.nextElement()
+                if (!iface.isUp || iface.isLoopback) continue
+                val addrs = iface.inetAddresses
+                while (addrs.hasMoreElements()) {
+                    val addr = addrs.nextElement()
+                    if (addr is java.net.Inet4Address && !addr.isLoopbackAddress) {
+                        val obj = JSONObject()
+                        obj.put("iface", iface.name)
+                        obj.put("address", addr.hostAddress ?: "")
+                        result.put(obj)
+                    }
+                }
+            }
+        } catch (e: Exception) {}
+        return result
+    }
+
+    private fun dispatchLanRequest(method: String, path: String, headers: Map<String, String>, body: String): Pair<Int, String> {
+        if (method == "OPTIONS") return Pair(204, "")
+        if (method == "GET" && path == "/ping") {
+            val d = readDeviceInfo()
+            val obj = JSONObject()
+            obj.put("ok", true)
+            obj.put("deviceId", d.optString("deviceId", ""))
+            obj.put("deviceName", d.optString("deviceName", ""))
+            return Pair(200, obj.toString())
+        }
+        if (method == "POST" && path == "/auth") {
+            val token = try { JSONObject(body).optString("token", "") } catch (e: Exception) { "" }
+            val obj = JSONObject()
+            if (token.isNotEmpty() && token == lanServerToken) {
+                obj.put("ok", true)
+                return Pair(200, obj.toString())
+            } else {
+                obj.put("ok", false)
+                obj.put("error", "配对码不正确")
+                return Pair(401, obj.toString())
+            }
+        }
+        val auth = headers["authorization"] ?: ""
+        if (auth != "Bearer " + lanServerToken) {
+            val obj = JSONObject()
+            obj.put("ok", false)
+            obj.put("error", "未授权，请先完成配对")
+            return Pair(401, obj.toString())
+        }
+        if (method == "GET" && path == "/data") {
+            val obj = JSONObject()
+            obj.put("ok", true)
+            obj.put("payload", collectSyncPayload())
+            return Pair(200, obj.toString())
+        }
+        if (method == "POST" && path == "/data") {
+            return try {
+                val payload = JSONObject(body)
+                val result = applySyncPayload(payload, "merge", "lan")
+                evalUi("window.__androidLanDataImported && window.__androidLanDataImported(" + JSONObject.quote(result.toString()) + ");")
+                val obj = JSONObject()
+                obj.put("ok", true)
+                obj.put("result", result)
+                Pair(200, obj.toString())
+            } catch (e: Exception) {
+                val obj = JSONObject()
+                obj.put("ok", false)
+                obj.put("error", e.message ?: "请求格式错误")
+                Pair(400, obj.toString())
+            }
+        }
+        if (method == "GET" && path == "/tabs") {
+            val arr = JSONArray()
+            for (tab in tabs) {
+                val t = JSONObject()
+                t.put("id", tab.id)
+                t.put("title", if (tab.title.isBlank()) "新标签页" else tab.title)
+                t.put("url", tab.url)
+                t.put("active", tab.id == activeTabId)
+                arr.put(t)
+            }
+            val obj = JSONObject()
+            obj.put("ok", true)
+            obj.put("tabs", arr)
+            return Pair(200, obj.toString())
+        }
+        if (method == "POST" && path == "/tabs/close") {
+            return try {
+                val tabId = JSONObject(body).optInt("tabId", -1)
+                if (tabId < 0) {
+                    val obj = JSONObject()
+                    obj.put("ok", false)
+                    obj.put("error", "缺少 tabId")
+                    return Pair(400, obj.toString())
+                }
+                val exists = tabs.find { it.id == tabId }
+                if (exists == null) {
+                    val obj = JSONObject()
+                    obj.put("ok", false)
+                    obj.put("error", "标签页不存在")
+                    return Pair(404, obj.toString())
+                }
+                closeTab(tabId)
+                val obj = JSONObject()
+                obj.put("ok", true)
+                Pair(200, obj.toString())
+            } catch (e: Exception) {
+                val obj = JSONObject()
+                obj.put("ok", false)
+                obj.put("error", e.message ?: "请求格式错误")
+                Pair(400, obj.toString())
+            }
+        }
+        val obj = JSONObject()
+        obj.put("ok", false)
+        obj.put("error", "未知接口")
+        return Pair(404, obj.toString())
+    }
+
+    private fun lanStartServerSync(port: Int): JSONObject {
+        val obj = JSONObject()
+        if (lanServer != null && lanServer?.running == true) {
+            obj.put("ok", false)
+            obj.put("error", "服务已在运行")
+            return obj
+        }
+        val actualPort = if (port in 1..65535) port else 18080
+        val srv = LanHttpServer(actualPort)
+        if (srv.start()) {
+            lanServer = srv
+            lanServerPort = actualPort
+            lanServerToken = srv.token
+            obj.put("ok", true)
+            obj.put("port", actualPort)
+            obj.put("token", srv.token)
+            obj.put("ips", getLocalIps())
+        } else {
+            obj.put("ok", false)
+            obj.put("error", "无法启动服务（端口 " + actualPort + " 可能被占用）")
+        }
+        return obj
+    }
+
+    private fun lanStopServerSync(): JSONObject {
+        try { lanServer?.stop() } catch (e: Exception) {}
+        lanServer = null
+        lanServerPort = 0
+        lanServerToken = ""
+        val obj = JSONObject()
+        obj.put("ok", true)
+        return obj
+    }
+
+    private fun lanGetStatusSync(): JSONObject {
+        val obj = JSONObject()
+        obj.put("running", lanServer != null && lanServer?.running == true)
+        obj.put("port", lanServerPort)
+        obj.put("token", lanServerToken)
+        obj.put("ips", getLocalIps())
+        return obj
+    }
+
     private fun readLanConfig(): JSONObject {
         val s = prefs.getString("lan_config", "") ?: ""
         if (s.isBlank()) {
@@ -1992,6 +2261,15 @@ class MainActivity : Activity() {
         fun syncGetDevices(): String = readDevices().toString()
 
         @JavascriptInterface
+        fun lanStartServer(port: Int): String = lanStartServerSync(port).toString()
+
+        @JavascriptInterface
+        fun lanStopServer(): String = lanStopServerSync().toString()
+
+        @JavascriptInterface
+        fun lanGetStatus(): String = lanGetStatusSync().toString()
+
+        @JavascriptInterface
         fun lanGetConfig(): String = readLanConfig().toString()
 
         @JavascriptInterface
@@ -2274,6 +2552,8 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        try { lanServer?.stop() } catch (e: Exception) {}
+        lanServer = null
         try { unregisterReceiver(downloadReceiver) } catch (e: Exception) {}
         try { tts?.stop(); tts?.shutdown() } catch (e: Exception) {}
         tts = null
