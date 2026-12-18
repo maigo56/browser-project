@@ -172,6 +172,17 @@ class MainActivity : Activity() {
         initTts(null)
         startPeriodicSync()
         setupWebdavUploaders()
+
+        try {
+            val lanCfg = readLanConfig()
+            if (lanCfg.optBoolean("serverAutoStart", false)) {
+                val port = lanCfg.optInt("serverPort", 18080)
+                Thread {
+                    val r = lanStartServerSync(port)
+                    if (!r.optBoolean("ok", false)) Log.w("BrowserBridge", "[lan auto-start] failed: " + r.optString("error", ""))
+                }.start()
+            }
+        } catch (e: Exception) {}
     }
 
     @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
@@ -776,12 +787,12 @@ class MainActivity : Activity() {
         @Volatile var running = false
         var token: String = ""
 
-        fun start(): Boolean {
+        fun start(existingToken: String): Boolean {
             return try {
                 serverSocket = java.net.ServerSocket()
                 serverSocket?.reuseAddress = true
                 serverSocket?.bind(java.net.InetSocketAddress(port))
-                token = java.util.UUID.randomUUID().toString().replace("-", "").take(32)
+                token = if (existingToken.isNotBlank()) existingToken else java.util.UUID.randomUUID().toString().replace("-", "").take(32)
                 running = true
                 acceptThread = Thread {
                     try {
@@ -1011,12 +1022,18 @@ class MainActivity : Activity() {
             obj.put("error", "服务已在运行")
             return obj
         }
-        val actualPort = if (port in 1..65535) port else 18080
+        val cfg = readLanConfig()
+        val actualPort = if (port in 1..65535) port else cfg.optInt("serverPort", 18080)
+        val existingToken = cfg.optString("serverToken", "")
         val srv = LanHttpServer(actualPort)
-        if (srv.start()) {
+        if (srv.start(existingToken)) {
             lanServer = srv
             lanServerPort = actualPort
             lanServerToken = srv.token
+            cfg.put("serverToken", srv.token)
+            cfg.put("serverPort", actualPort)
+            cfg.put("serverAutoStart", true)
+            writeLanConfig(cfg)
             obj.put("ok", true)
             obj.put("port", actualPort)
             obj.put("token", srv.token)
@@ -1032,7 +1049,9 @@ class MainActivity : Activity() {
         try { lanServer?.stop() } catch (e: Exception) {}
         lanServer = null
         lanServerPort = 0
-        lanServerToken = ""
+        val cfg = readLanConfig()
+        cfg.put("serverAutoStart", false)
+        writeLanConfig(cfg)
         val obj = JSONObject()
         obj.put("ok", true)
         return obj
@@ -1278,12 +1297,23 @@ class MainActivity : Activity() {
             val obj = JSONObject()
             obj.put("autoPush", false)
             obj.put("serverPort", 18080)
+            obj.put("serverToken", "")
+            obj.put("serverAutoStart", false)
             return obj
         }
-        return try { JSONObject(s) } catch (e: Exception) {
+        return try {
+            val obj = JSONObject(s)
+            if (!obj.has("autoPush")) obj.put("autoPush", false)
+            if (!obj.has("serverPort")) obj.put("serverPort", 18080)
+            if (!obj.has("serverToken")) obj.put("serverToken", "")
+            if (!obj.has("serverAutoStart")) obj.put("serverAutoStart", false)
+            obj
+        } catch (e: Exception) {
             val obj = JSONObject()
             obj.put("autoPush", false)
             obj.put("serverPort", 18080)
+            obj.put("serverToken", "")
+            obj.put("serverAutoStart", false)
             obj
         }
     }
