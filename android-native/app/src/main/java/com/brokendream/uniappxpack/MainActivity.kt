@@ -1009,6 +1009,66 @@ class MainActivity : Activity() {
                 Pair(400, obj.toString())
             }
         }
+        if (method == "POST" && path == "/peer-add") {
+            return try {
+                val req = JSONObject(body)
+                val peerId = req.optString("id", "")
+                val peerHost = req.optString("host", "")
+                val peerPort = req.optInt("port", 0)
+                val peerToken = req.optString("token", "")
+                if (peerId.isEmpty() || peerHost.isEmpty() || peerPort <= 0 || peerToken.isEmpty()) {
+                    val obj = JSONObject()
+                    obj.put("ok", false)
+                    obj.put("error", "缺少必要字段")
+                    return Pair(400, obj.toString())
+                }
+                val self = readDeviceInfo().optString("deviceId", "")
+                if (peerId == self) {
+                    val obj = JSONObject()
+                    obj.put("ok", true)
+                    obj.put("skipped", true)
+                    return Pair(200, obj.toString())
+                }
+                val list = readDevices()
+                val newArr = JSONArray()
+                var updated = false
+                for (i in 0 until list.length()) {
+                    val d = list.optJSONObject(i) ?: continue
+                    if (d.optString("id", "") == peerId) {
+                        val entry = JSONObject()
+                        entry.put("id", peerId)
+                        entry.put("name", req.optString("name", "").ifEmpty { "设备-" + peerId.take(6) })
+                        entry.put("host", peerHost)
+                        entry.put("port", peerPort)
+                        entry.put("token", peerToken)
+                        entry.put("lastConnectedAt", System.currentTimeMillis())
+                        entry.put("autoSync", d.optBoolean("autoSync", true))
+                        newArr.put(entry)
+                        updated = true
+                    } else newArr.put(d)
+                }
+                if (!updated) {
+                    val entry = JSONObject()
+                    entry.put("id", peerId)
+                    entry.put("name", req.optString("name", "").ifEmpty { "设备-" + peerId.take(6) })
+                    entry.put("host", peerHost)
+                    entry.put("port", peerPort)
+                    entry.put("token", peerToken)
+                    entry.put("lastConnectedAt", System.currentTimeMillis())
+                    entry.put("autoSync", true)
+                    newArr.put(entry)
+                }
+                writeDevices(newArr)
+                val obj = JSONObject()
+                obj.put("ok", true)
+                Pair(200, obj.toString())
+            } catch (e: Exception) {
+                val obj = JSONObject()
+                obj.put("ok", false)
+                obj.put("error", e.message ?: "请求格式错误")
+                Pair(400, obj.toString())
+            }
+        }
         val obj = JSONObject()
         obj.put("ok", false)
         obj.put("error", "未知接口")
@@ -1163,9 +1223,50 @@ class MainActivity : Activity() {
             newArr.put(entry)
         }
         writeDevices(newArr)
-        val dev = newArr.optJSONObject(newArr.length() - 1)
+        var updatedEntry: JSONObject? = null
+        for (i in 0 until newArr.length()) {
+            val d = newArr.optJSONObject(i) ?: continue
+            if (d.optString("id", "") == ping.optString("deviceId", "")) { updatedEntry = d; break }
+        }
+        if (updatedEntry == null) updatedEntry = newArr.optJSONObject(newArr.length() - 1)
         result.put("ok", true)
-        result.put("device", dev)
+        result.put("device", updatedEntry)
+        var reversePaired = false
+        var reverseError = ""
+        try {
+            if (lanServer != null && lanServer?.running == true && lanServerPort > 0 && lanServerToken.isNotEmpty()) {
+                val selfInfo = readDeviceInfo()
+                val ips = getLocalIps()
+                var myHost = ""
+                if (ips.length() > 0) {
+                    val first = ips.optJSONObject(0)
+                    if (first != null) myHost = first.optString("address", "")
+                }
+                if (myHost.isNotEmpty()) {
+                    val peerBody = JSONObject()
+                    peerBody.put("id", selfInfo.optString("deviceId", ""))
+                    peerBody.put("name", selfInfo.optString("deviceName", "Android"))
+                    peerBody.put("host", myHost)
+                    peerBody.put("port", lanServerPort)
+                    peerBody.put("token", lanServerToken)
+                    val rr = lanHttpRequest(host, port, "POST", "/peer-add", peerBody, token, 5000)
+                    val rrJson = rr.optJSONObject("json")
+                    if (rr.optBoolean("ok", false) && rrJson != null && rrJson.optBoolean("ok", false)) {
+                        reversePaired = true
+                    } else {
+                        reverseError = (rrJson?.optString("error", "")?.takeIf { it.isNotEmpty() }) ?: rr.optString("error", "HTTP " + rr.optInt("status", 0))
+                    }
+                } else {
+                    reverseError = "未找到本机 IP"
+                }
+            } else {
+                reverseError = "本机局域网同步未启用，对方无法反连"
+            }
+        } catch (e: Exception) {
+            reverseError = e.message ?: "反向配对失败"
+        }
+        result.put("reversePaired", reversePaired)
+        result.put("reverseError", reverseError)
         return result
     }
 
