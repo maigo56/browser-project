@@ -875,7 +875,9 @@ class MainActivity : Activity() {
                     }
                     String(buf, 0, read, Charsets.UTF_8)
                 } else ""
-                val (status, responseBody) = dispatchLanRequest(method, path, headers, body)
+                var srcIp = ""
+                try { srcIp = client.inetAddress?.hostAddress ?: "" } catch (e: Exception) {}
+                val (status, responseBody) = dispatchLanRequest(method, path, headers, body, srcIp)
                 val bodyBytes = responseBody.toByteArray(Charsets.UTF_8)
                 val headerStr = "HTTP/1.1 " + status + " " + reasonPhrase(status) + "\r\n" +
                     "Content-Type: application/json; charset=utf-8\r\n" +
@@ -916,7 +918,7 @@ class MainActivity : Activity() {
         return result
     }
 
-    private fun dispatchLanRequest(method: String, path: String, headers: Map<String, String>, body: String): Pair<Int, String> {
+    private fun dispatchLanRequest(method: String, path: String, headers: Map<String, String>, body: String, srcIp: String): Pair<Int, String> {
         if (method == "OPTIONS") return Pair(204, "")
         if (method == "GET" && path == "/ping") {
             val d = readDeviceInfo()
