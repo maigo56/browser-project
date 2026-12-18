@@ -402,10 +402,12 @@ function readWebdavConfig() {
 function writeWebdavConfig(c) { return writeJsonSafe(webdavPath, c); }
 function readLanConfig() {
   const c = readJsonSafe(lanConfigPath, null);
-  if (!c) return { autoPush: false, serverPort: 18080 };
+  if (!c) return { autoPush: false, serverPort: 18080, serverToken: '', serverAutoStart: false };
   return {
     autoPush: !!c.autoPush,
-    serverPort: (typeof c.serverPort === 'number' && c.serverPort > 0 && c.serverPort < 65536) ? c.serverPort : 18080
+    serverPort: (typeof c.serverPort === 'number' && c.serverPort > 0 && c.serverPort < 65536) ? c.serverPort : 18080,
+    serverToken: typeof c.serverToken === 'string' ? c.serverToken : '',
+    serverAutoStart: !!c.serverAutoStart
   };
 }
 function writeLanConfig(c) { return writeJsonSafe(lanConfigPath, c); }
@@ -700,7 +702,8 @@ async function handleLanRequest(req, res) {
 
 function startLanServer(port) {
   if (lanServer) return Promise.resolve({ ok: false, error: '服务已在运行' });
-  const actualPort = (typeof port === 'number' && port > 0 && port < 65536) ? port : 18080;
+  const cfg0 = readLanConfig();
+  const actualPort = (typeof port === 'number' && port > 0 && port < 65536) ? port : cfg0.serverPort;
   return new Promise((resolve) => {
     try {
       const http = require('http');
@@ -712,13 +715,21 @@ function startLanServer(port) {
       srv.on('error', (e) => {
         lanServer = null;
         lanServerPort = 0;
-        lanServerToken = '';
         resolve({ ok: false, error: e.message || String(e) });
       });
       srv.listen(actualPort, '0.0.0.0', () => {
         lanServer = srv;
         lanServerPort = actualPort;
-        lanServerToken = randomHex(16);
+        const cfg = readLanConfig();
+        if (!cfg.serverToken) {
+          lanServerToken = randomHex(16);
+          cfg.serverToken = lanServerToken;
+        } else {
+          lanServerToken = cfg.serverToken;
+        }
+        cfg.serverPort = actualPort;
+        cfg.serverAutoStart = true;
+        writeLanConfig(cfg);
         resolve({ ok: true, port: lanServerPort, token: lanServerToken, ips: getLocalIps() });
       });
     } catch (e) {
@@ -734,13 +745,17 @@ function stopLanServer() {
       lanServer.close(() => {
         lanServer = null;
         lanServerPort = 0;
-        lanServerToken = '';
+        const cfg = readLanConfig();
+        cfg.serverAutoStart = false;
+        writeLanConfig(cfg);
         resolve({ ok: true });
       });
     } catch (e) {
       lanServer = null;
       lanServerPort = 0;
-      lanServerToken = '';
+      const cfg = readLanConfig();
+      cfg.serverAutoStart = false;
+      writeLanConfig(cfg);
       resolve({ ok: false, error: e.message || String(e) });
     }
   });
@@ -2020,6 +2035,15 @@ app.whenReady().then(() => {
   });
 
   createWindow();
+
+  try {
+    const lanCfg = readLanConfig();
+    if (lanCfg.serverAutoStart && lanCfg.serverPort) {
+      startLanServer(lanCfg.serverPort).then(r => {
+        if (!r.ok) console.warn('[lan auto-start] failed:', r.error);
+      }).catch(() => {});
+    }
+  } catch (e) {}
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
