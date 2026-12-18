@@ -1383,6 +1383,7 @@ class MainActivity : Activity() {
                 val payload = collectSyncPayload()
                 for (i in 0 until list.length()) {
                     val dev = list.optJSONObject(i) ?: continue
+                    if (dev.has("autoSync") && !dev.optBoolean("autoSync", true)) continue
                     val host = dev.optString("host", "")
                     val port = dev.optInt("port", 0)
                     val token = dev.optString("token", "")
@@ -1754,6 +1755,61 @@ class MainActivity : Activity() {
         return Pair(local, conflicts)
     }
 
+    private fun autoCleanResolvedConflicts() {
+        try {
+            val existing = readConflicts()
+            if (existing.length() == 0) return
+            val curBm = readBookmarks()
+            val curHist = readHistory()
+            val curSett = readSettings()
+            val newList = JSONArray()
+            for (i in 0 until existing.length()) {
+                val entry = existing.optJSONObject(i) ?: continue
+                val items = entry.optJSONArray("items") ?: continue
+                val remaining = JSONArray()
+                for (j in 0 until items.length()) {
+                    val item = items.optJSONObject(j) ?: continue
+                    val resolved = if (item.isNull("resolved")) "" else item.optString("resolved", "")
+                    if (resolved == "local" || resolved == "remote") { remaining.put(item); continue }
+                    var consistent = false
+                    val type = item.optString("type", "")
+                    val remote = item.optJSONObject("remote")
+                    if (type == "bookmark" && remote != null) {
+                        val key = item.optString("key", "")
+                        for (k in 0 until curBm.length()) {
+                            val cur = curBm.optJSONObject(k) ?: continue
+                            if (cur.optString("type", "") == "bookmark" && cur.optString("url", "") == key) {
+                                val rTags = remote.optJSONArray("tags") ?: JSONArray()
+                                val rList = (0 until rTags.length()).map { rTags.optString(it, "") }.sorted()
+                                val cTags = cur.optJSONArray("tags") ?: JSONArray()
+                                val cList = (0 until cTags.length()).map { cTags.optString(it, "") }.sorted()
+                                if (remote.optString("title", "") == cur.optString("title", "") &&
+                                    remote.optString("parentId", "") == cur.optString("parentId", "") &&
+                                    rList == cList) consistent = true
+                                break
+                            }
+                        }
+                    } else if (type == "history" && remote != null) {
+                        val key = item.optString("key", "")
+                        for (k in 0 until curHist.length()) {
+                            val cur = curHist.optJSONObject(k) ?: continue
+                            val ck = cur.optString("url", "") + "|" + cur.optLong("visitedAt", 0)
+                            if (ck == key && cur.optString("title", "") == remote.optString("title", "")) { consistent = true; break }
+                        }
+                    } else if (type == "settings" && remote != null) {
+                        val keys = listOf("voiceName", "rate", "blockSize", "scrollRatio")
+                        var all = true
+                        for (k in keys) if (curSett.optString(k, "") != remote.optString(k, "")) { all = false; break }
+                        if (all) consistent = true
+                    }
+                    if (!consistent) remaining.put(item)
+                }
+                if (remaining.length() > 0) { entry.put("items", remaining); newList.put(entry) }
+            }
+            writeConflicts(newList)
+        } catch (e: Exception) {}
+    }
+
     private fun applySyncPayload(payload: JSONObject, mode: String, source: String): JSONObject {
         val result = JSONObject()
         try {
@@ -1784,6 +1840,7 @@ class MainActivity : Activity() {
             val (_, settConf) = mergeSettings(localSett, incSett)
             writeBookmarks(mergedBm)
             writeHistory(mergedHist)
+            try { autoCleanResolvedConflicts() } catch (e: Exception) {}
             val allConf = bmConf + histConf + settConf
             if (allConf.isNotEmpty()) {
                 val existing = readConflicts()
@@ -2813,6 +2870,19 @@ class MainActivity : Activity() {
 
         @JavascriptInterface
         fun lanRemoveDevice(deviceId: String?): String = lanRemoveDeviceSync(deviceId ?: "").toString()
+
+        @JavascriptInterface
+        fun lanUpdateDeviceAutoSync(deviceId: String?, autoSync: Boolean): String {
+            val list = readDevices()
+            val newArr = JSONArray()
+            for (i in 0 until list.length()) {
+                val d = list.optJSONObject(i) ?: continue
+                if (d.optString("id", "") == deviceId) d.put("autoSync", autoSync)
+                newArr.put(d)
+            }
+            writeDevices(newArr)
+            return newArr.toString()
+        }
 
         @JavascriptInterface
         fun lanStopServer(): String = lanStopServerSync().toString()
