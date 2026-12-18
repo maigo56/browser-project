@@ -64,7 +64,8 @@
     lanGetTabs: () => Promise.resolve({ ok: false, error: '当前平台不支持' }),
     lanCloseTab: () => Promise.resolve({ ok: false, error: '当前平台不支持' }),
     lanRemoveDevice: () => Promise.resolve([]),
-    onLanDataImported: () => () => {}
+    onLanDataImported: () => () => {},
+    onLanDevicesChanged: () => () => {}
   };
   function buildAndroidShell(bridge) {
     const listeners = { navState: [], progress: [], downloadDone: [], downloadBlocked: [], ttsState: [], ttsBlockState: [], ttsVoices: [], tabsUpdated: [], lanDataImported: [] };
@@ -107,6 +108,10 @@
         const r = JSON.parse(json);
         emit('lanDataImported', r);
       } catch (e) {}
+    };
+
+    window.__androidLanDevicesChanged = function () {
+      emit('lanDevicesChanged', null);
     };
 
     window.__androidSyncImportResult = function (json) {
@@ -443,7 +448,8 @@
           return Promise.resolve(r || { ok: false, error: '解析失败' });
         } catch (e) { return Promise.resolve({ ok: false, error: e.message || '关闭失败' }); }
       },
-      onLanDataImported: sub('lanDataImported')
+      onLanDataImported: sub('lanDataImported'),
+      onLanDevicesChanged: sub('lanDevicesChanged')
     };
   }
 
@@ -1474,12 +1480,22 @@
       toast('正在连接 ' + host + ':' + port + ' ...', 2000);
       const r = await shell.lanConnect(host, port, token).catch(() => ({ ok: false, error: '未知错误' }));
       if (r && r.ok) {
-        toast('已连接 ' + ((r.device && r.device.name) || host), 2500);
+        let msg = '已连接 ' + ((r.device && r.device.name) || host);
+        if (r.reversePaired === false) {
+          msg += '（对方无法反连：' + (r.reverseError || '未知') + '）';
+        }
+        toast(msg, 3500);
         if (lanConnectToken) lanConnectToken.value = '';
         refreshLanDevices();
       } else {
         toast('连接失败：' + ((r && r.error) || '未知错误'), 3000);
       }
+    });
+  }
+
+  if (typeof shell.onLanDevicesChanged === 'function') {
+    shell.onLanDevicesChanged(() => {
+      if (typeof refreshLanDevices === 'function') refreshLanDevices();
     });
   }
 
