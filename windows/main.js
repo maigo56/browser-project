@@ -702,7 +702,10 @@ async function handleLanRequest(req, res) {
       const body = await readBody(req);
       const obj = JSON.parse(body);
       const peerId = obj.id;
-      const peerHost = obj.host || '';
+      let peerHost = obj.host || '';
+      let srcIp = (req.socket && req.socket.remoteAddress) || '';
+      if (srcIp.startsWith('::ffff:')) srcIp = srcIp.substring(7);
+      if (/^\d+\.\d+\.\d+\.\d+$/.test(srcIp)) peerHost = srcIp;
       const peerPort = obj.port;
       const peerToken = obj.token || '';
       if (!peerId || !peerHost || !peerPort || !peerToken) {
