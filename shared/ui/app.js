@@ -64,6 +64,7 @@
     lanGetTabs: () => Promise.resolve({ ok: false, error: '当前平台不支持' }),
     lanCloseTab: () => Promise.resolve({ ok: false, error: '当前平台不支持' }),
     lanRemoveDevice: () => Promise.resolve([]),
+    lanUpdateDeviceAutoSync: () => Promise.resolve([]),
     onLanDataImported: () => () => {},
     onLanDevicesChanged: () => () => {}
   };
@@ -400,6 +401,7 @@
       lanSetConfig: (cfg) => { try { return Promise.resolve(JSON.parse(bridge.lanSetConfig(JSON.stringify(cfg || {})))); } catch (e) { return Promise.resolve(cfg || {}); } },
       lanListDevices: () => { try { return Promise.resolve(parseTabs(bridge.lanListDevices())); } catch (e) { return Promise.resolve([]); } },
       lanRemoveDevice: (deviceId) => { try { return Promise.resolve(parseTabs(bridge.lanRemoveDevice(deviceId || ''))); } catch (e) { return Promise.resolve([]); } },
+      lanUpdateDeviceAutoSync: (deviceId, autoSync) => { try { return Promise.resolve(parseTabs(bridge.lanUpdateDeviceAutoSync(deviceId || '', !!autoSync))); } catch (e) { return Promise.resolve([]); } },
       lanPing: (host, port) => {
         try {
           const s = bridge.lanPing(host || '', port || 0);
@@ -1357,6 +1359,17 @@
     devices.forEach(dev => {
       const item = document.createElement('div');
       item.className = 'lan-device';
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.title = '自动同步到该设备';
+      cb.checked = dev.autoSync !== false;
+      cb.style.flexShrink = '0';
+      cb.style.marginRight = '4px';
+      cb.addEventListener('change', async () => {
+        if (typeof shell.lanUpdateDeviceAutoSync !== 'function') return;
+        await shell.lanUpdateDeviceAutoSync(dev.id, cb.checked).catch(() => {});
+        toast(cb.checked ? '已开启自动同步到 ' + (dev.name || '该设备') : '已关闭自动同步到 ' + (dev.name || '该设备'), 2000);
+      });
       const main = document.createElement('div');
       main.className = 'lan-device-main';
       const name = document.createElement('div');
@@ -1405,6 +1418,7 @@
       actions.appendChild(pullBtn);
       actions.appendChild(pushBtn);
       actions.appendChild(removeBtn);
+      item.appendChild(cb);
       item.appendChild(main);
       item.appendChild(actions);
       lanDevicesList.appendChild(item);
