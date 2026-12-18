@@ -70,6 +70,7 @@ contextBridge.exposeInMainWorld('browserShell', {
   lanCloseTab: (deviceId, tabId) => ipcRenderer.invoke('lan:close-tab', deviceId, tabId),
   lanListDevices: () => ipcRenderer.invoke('lan:list-devices'),
   lanRemoveDevice: (deviceId) => ipcRenderer.invoke('lan:remove-device', deviceId),
+  lanUpdateDeviceAutoSync: (deviceId, autoSync) => ipcRenderer.invoke('lan:update-device-autosync', deviceId, autoSync),
   resolveConflictItem: (conflictId, itemId, choice) => ipcRenderer.invoke('sync:resolve-conflict-item', conflictId, itemId, choice),
 
   // 开发者工具
