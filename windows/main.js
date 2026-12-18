@@ -975,6 +975,16 @@ function lanRemoveDevice(deviceId) {
   return newList;
 }
 
+function lanUpdateDeviceAutoSync(deviceId, autoSync) {
+  const list = readDevices();
+  let changed = false;
+  for (const d of list) {
+    if (d.id === deviceId) { d.autoSync = !!autoSync; changed = true; break; }
+  }
+  if (changed) writeDevices(list);
+  return list;
+}
+
 async function onLanAutoPush() {
   try {
     const lanCfg = readLanConfig();
@@ -983,6 +993,7 @@ async function onLanAutoPush() {
     if (!list.length) return;
     const payload = collectSyncPayload();
     for (const dev of list) {
+      if (dev.autoSync === false) continue;
       const r = await lanHttpRequest(dev.host, dev.port, 'POST', '/data', payload, dev.token, 15000);
       if (!r.ok || !r.json || !r.json.ok) {
         console.warn('[lan auto] push to ' + (dev.name || dev.id) + ' failed: ' + ((r.json && r.json.error) || r.error || ('HTTP ' + r.status)));
@@ -1202,6 +1213,46 @@ function mergeSettings(local, remote) {
   };
 }
 
+function autoCleanResolvedConflicts() {
+  try {
+    const existing = readConflicts();
+    if (!existing.length) return;
+    const curBm = readBookmarks();
+    const curHist = loadHistory();
+    const curSett = readSettings();
+    const newList = [];
+    for (const entry of existing) {
+      const items = Array.isArray(entry.items) ? entry.items : [];
+      const remaining = [];
+      for (const item of items) {
+        if (item.resolved) { remaining.push(item); continue; }
+        let consistent = false;
+        if (item.type === 'bookmark' && item.remote) {
+          const cur = curBm.find(b => b.type === 'bookmark' && b.url === item.key);
+          if (cur) {
+            const rTags = Array.isArray(item.remote.tags) ? item.remote.tags.slice().sort() : [];
+            const cTags = Array.isArray(cur.tags) ? cur.tags.slice().sort() : [];
+            if ((item.remote.title || '') === (cur.title || '') &&
+                (item.remote.parentId || '') === (cur.parentId || '') &&
+                JSON.stringify(rTags) === JSON.stringify(cTags)) consistent = true;
+          }
+        } else if (item.type === 'history' && item.remote) {
+          const cur = curHist.find(h => ((h.url || '') + '|' + (h.visitedAt || 0)) === item.key);
+          if (cur && (cur.title || '') === (item.remote.title || '')) consistent = true;
+        } else if (item.type === 'settings' && item.remote) {
+          const keys = ['voiceName', 'rate', 'blockSize', 'scrollRatio'];
+          let all = true;
+          for (const k of keys) if (String(curSett[k] ?? '') !== String(item.remote[k] ?? '')) { all = false; break; }
+          if (all) consistent = true;
+        }
+        if (!consistent) remaining.push(item);
+      }
+      if (remaining.length > 0) { entry.items = remaining; newList.push(entry); }
+    }
+    writeConflicts(newList);
+  } catch (e) {}
+}
+
 function applySyncPayload(payload, mode, source) {
   if (!payload || typeof payload !== 'object' || !payload.data) {
     return { ok: false, error: '导入数据格式无效' };
@@ -1233,6 +1284,7 @@ function applySyncPayload(payload, mode, source) {
   writeBookmarks(bm.merged);
   historyCache = hist.merged;
   scheduleHistoryWrite();
+  try { autoCleanResolvedConflicts(); } catch (e) {}
   const allConflicts = [].concat(bm.conflicts, hist.conflicts, sett.conflicts);
   if (allConflicts.length > 0) {
     const existing = readConflicts();
@@ -1981,6 +2033,7 @@ ipcMain.handle('lan:get-tabs', (e, deviceId) => lanGetTabs(deviceId));
 ipcMain.handle('lan:close-tab', (e, deviceId, tabId) => lanCloseTab(deviceId, tabId));
 ipcMain.handle('lan:list-devices', () => lanListDevices());
 ipcMain.handle('lan:remove-device', (e, deviceId) => lanRemoveDevice(deviceId));
+ipcMain.handle('lan:update-device-autosync', (e, deviceId, autoSync) => lanUpdateDeviceAutoSync(deviceId, autoSync));
 ipcMain.handle('sync:resolve-conflict-item', (e, conflictId, itemId, choice) => {
   const list = readConflicts();
   const entry = list.find(c => c.id === conflictId);
