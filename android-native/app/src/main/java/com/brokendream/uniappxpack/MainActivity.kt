@@ -1015,9 +1015,12 @@ class MainActivity : Activity() {
             return try {
                 val req = JSONObject(body)
                 val peerId = req.optString("id", "")
-                val peerHost = req.optString("host", "")
+                var peerHost = req.optString("host", "")
                 val peerPort = req.optInt("port", 0)
                 val peerToken = req.optString("token", "")
+                if (srcIp.isNotEmpty() && Regex("^\\d+\\.\\d+\\.\\d+\\.\\d+$").matches(srcIp)) {
+                    peerHost = srcIp
+                }
                 if (peerId.isEmpty() || peerHost.isEmpty() || peerPort <= 0 || peerToken.isEmpty()) {
                     val obj = JSONObject()
                     obj.put("ok", false)
@@ -1061,6 +1064,7 @@ class MainActivity : Activity() {
                     newArr.put(entry)
                 }
                 writeDevices(newArr)
+                evalUi("window.__androidLanDevicesChanged && window.__androidLanDevicesChanged();")
                 val obj = JSONObject()
                 obj.put("ok", true)
                 Pair(200, obj.toString())
