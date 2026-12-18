@@ -67,11 +67,11 @@
     onLanDataImported: () => () => {}
   };
   function buildAndroidShell(bridge) {
-    const listeners = { navState: [], progress: [], downloadDone: [], downloadBlocked: [], ttsState: [], ttsBlockState: [], ttsVoices: [], tabsUpdated: [] };
+    const listeners = { navState: [], progress: [], downloadDone: [], downloadBlocked: [], ttsState: [], ttsBlockState: [], ttsVoices: [], tabsUpdated: [], lanDataImported: [] };
     function emit(name, data) {
       (listeners[name] || []).forEach(fn => { try { fn(data); } catch (e) {} });
     }
-    function sub(name) { return (fn) => { if (typeof fn === 'function') listeners[name].push(fn); return () => {}; }; }
+    function sub(name) { return (fn) => { if (typeof fn === 'function') { if (!listeners[name]) listeners[name] = []; listeners[name].push(fn); } return () => {}; }; }
     listeners.floatState = listeners.floatState || [];
     listeners.floatError = listeners.floatError || [];
     function parseTabs(json) { try { return JSON.parse(json) || []; } catch (e) { return []; } }
