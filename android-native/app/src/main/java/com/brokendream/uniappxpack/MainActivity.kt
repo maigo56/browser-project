@@ -1469,6 +1469,79 @@ class MainActivity : Activity() {
         return diffs
     }
 
+    private fun extractBookmarkOrder(arr: JSONArray): JSONObject {
+        val result = JSONObject()
+        val groups = mutableMapOf<String, JSONArray>()
+        for (i in 0 until arr.length()) {
+            val item = arr.optJSONObject(i) ?: continue
+            val id = item.optString("id", "")
+            if (id.isEmpty()) continue
+            val pid = item.optString("parentId", "")
+            if (!groups.containsKey(pid)) groups[pid] = JSONArray()
+            groups[pid]!!.put(id)
+        }
+        for ((k, v) in groups) result.put(k, v)
+        return result
+    }
+
+    private fun detectOrderConflict(localArr: JSONArray, remoteArr: JSONArray): Boolean {
+        val lo = extractBookmarkOrder(localArr)
+        val ro = extractBookmarkOrder(remoteArr)
+        val keys = mutableSetOf<String>()
+        val it1 = lo.keys()
+        while (it1.hasNext()) keys.add(it1.next())
+        val it2 = ro.keys()
+        while (it2.hasNext()) keys.add(it2.next())
+        for (pid in keys) {
+            val lList = mutableListOf<String>()
+            val lArr2 = lo.optJSONArray(pid)
+            if (lArr2 != null) for (i in 0 until lArr2.length()) lList.add(lArr2.optString(i, ""))
+            val rList = mutableListOf<String>()
+            val rArr2 = ro.optJSONArray(pid)
+            if (rArr2 != null) for (i in 0 until rArr2.length()) rList.add(rArr2.optString(i, ""))
+            if (lList.size < 2 || rList.size < 2) continue
+            val rSet = rList.toSet()
+            val lSet = lList.toSet()
+            val lCommon = lList.filter { rSet.contains(it) }
+            val rCommon = rList.filter { lSet.contains(it) }
+            if (lCommon.size >= 2 && lCommon != rCommon) return true
+        }
+        return false
+    }
+
+    private fun applyBookmarkOrder(arr: JSONArray, orderObj: JSONObject): JSONArray {
+        val groups = mutableMapOf<String, MutableList<JSONObject>>()
+        for (i in 0 until arr.length()) {
+            val item = arr.optJSONObject(i) ?: continue
+            val pid = item.optString("parentId", "")
+            if (!groups.containsKey(pid)) groups[pid] = mutableListOf()
+            groups[pid]!!.add(item)
+        }
+        val result = JSONArray()
+        val rootOrder = mutableListOf<String>()
+        val rootArr = orderObj.optJSONArray("")
+        if (rootArr != null) for (i in 0 until rootArr.length()) rootOrder.add(rootArr.optString(i, ""))
+        val rootItems = (groups[""] ?: mutableListOf()).toMutableList()
+        for (id in rootOrder) {
+            val found = rootItems.find { o -> o.optString("id", "") == id }
+            if (found != null) { result.put(found); rootItems.remove(found) }
+        }
+        for (it in rootItems) result.put(it)
+        for ((pid, items) in groups) {
+            if (pid.isEmpty()) continue
+            val order = mutableListOf<String>()
+            val orderArr = orderObj.optJSONArray(pid)
+            if (orderArr != null) for (i in 0 until orderArr.length()) order.add(orderArr.optString(i, ""))
+            val remaining = items.toMutableList()
+            for (id in order) {
+                val found = remaining.find { o -> o.optString("id", "") == id }
+                if (found != null) { result.put(found); remaining.remove(found) }
+            }
+            for (it in remaining) result.put(it)
+        }
+        return result
+    }
+
     private fun mergeBookmarks(localArr: JSONArray, remoteArr: JSONArray): Pair<JSONArray, MutableList<JSONObject>> {
         val result = JSONArray()
         for (i in 0 until localArr.length()) localArr.optJSONObject(i)?.let { result.put(it) }
@@ -1506,6 +1579,21 @@ class MainActivity : Activity() {
                 result.put(rf)
             }
         }
+        try {
+            if (detectOrderConflict(localArr, remoteArr)) {
+                val c = JSONObject()
+                c.put("type", "bookmark-order")
+                c.put("key", "__bookmark_order__")
+                c.put("reason", "书签排序不一致")
+                val localObj = JSONObject()
+                localObj.put("order", extractBookmarkOrder(localArr))
+                val remoteObj = JSONObject()
+                remoteObj.put("order", extractBookmarkOrder(remoteArr))
+                c.put("local", localObj)
+                c.put("remote", remoteObj)
+                conflicts.add(c)
+            }
+        } catch (e: Exception) {}
         return Pair(result, conflicts)
     }
 
@@ -2794,6 +2882,13 @@ class MainActivity : Activity() {
                 } else if (t == "settings" && remote is JSONObject) {
                     writeSettings(remote)
                     applySavedTtsRate()
+                } else if (t == "bookmark-order" && remote is JSONObject) {
+                    try {
+                        val bms = readBookmarks()
+                        val order = remote.optJSONObject("order") ?: JSONObject()
+                        val newBms = applyBookmarkOrder(bms, order)
+                        writeBookmarks(newBms)
+                    } catch (e: Exception) {}
                 }
             }
             writeConflicts(list)
