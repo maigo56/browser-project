@@ -697,6 +697,48 @@ async function handleLanRequest(req, res) {
     }
     return;
   }
+  if (method === 'POST' && url === '/peer-add') {
+    try {
+      const body = await readBody(req);
+      const obj = JSON.parse(body);
+      const peerId = obj.id;
+      const peerHost = obj.host || '';
+      const peerPort = obj.port;
+      const peerToken = obj.token || '';
+      if (!peerId || !peerHost || !peerPort || !peerToken) {
+        lanSendJson(res, 400, { ok: false, error: '缺少必要字段' });
+        return;
+      }
+      const self = getOrCreateDevice();
+      if (peerId === self.deviceId) {
+        lanSendJson(res, 200, { ok: true, skipped: true });
+        return;
+      }
+      const list = readDevices();
+      const idx = list.findIndex(d => d.id === peerId);
+      const entry = {
+        id: peerId,
+        name: obj.name || ('设备-' + peerId.substring(0, 6)),
+        host: peerHost,
+        port: peerPort,
+        token: peerToken,
+        lastConnectedAt: Date.now()
+      };
+      if (idx >= 0) {
+        const prev = list[idx];
+        entry.autoSync = prev.autoSync !== false;
+        list[idx] = entry;
+      } else {
+        entry.autoSync = true;
+        list.push(entry);
+      }
+      writeDevices(list);
+      lanSendJson(res, 200, { ok: true });
+    } catch (e) {
+      lanSendJson(res, 400, { ok: false, error: e.message || '请求格式错误' });
+    }
+    return;
+  }
   lanSendJson(res, 404, { ok: false, error: '未知接口' });
 }
 
@@ -841,9 +883,45 @@ async function lanConnect(host, port, token) {
     token: token,
     lastConnectedAt: Date.now()
   };
-  if (idx >= 0) list[idx] = entry; else list.push(entry);
+  if (idx >= 0) {
+    entry.autoSync = list[idx].autoSync !== false;
+    list[idx] = entry;
+  } else {
+    entry.autoSync = true;
+    list.push(entry);
+  }
   writeDevices(list);
-  return { ok: true, device: entry };
+  let reversePaired = false;
+  let reverseError = '';
+  try {
+    if (lanServer && lanServerPort && lanServerToken) {
+      const self = getOrCreateDevice();
+      const ips = getLocalIps();
+      const myHost = ips.length > 0 ? ips[0].address : '';
+      if (myHost) {
+        const peerBody = {
+          id: self.deviceId,
+          name: self.deviceName || 'Win',
+          host: myHost,
+          port: lanServerPort,
+          token: lanServerToken
+        };
+        const rr = await lanHttpRequest(host, port, 'POST', '/peer-add', peerBody, token, 5000);
+        if (rr.ok && rr.json && rr.json.ok) {
+          reversePaired = true;
+        } else {
+          reverseError = (rr.json && rr.json.error) || rr.error || ('HTTP ' + rr.status);
+        }
+      } else {
+        reverseError = '未找到本机 IP';
+      }
+    } else {
+      reverseError = '本机局域网同步未启用，对方无法反连';
+    }
+  } catch (e) {
+    reverseError = e.message || String(e);
+  }
+  return { ok: true, device: entry, reversePaired: reversePaired, reverseError: reverseError };
 }
 
 async function lanPullData(deviceId) {
