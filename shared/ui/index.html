@@ -529,14 +529,16 @@
         </div>
         <div class="sync-section">
           <div class="sync-section-title"><span>局域网同步</span></div>
-          <div id="lan-status-line">本机服务：<strong>未启动</strong></div>
+          <div id="lan-status-line">本机服务：<strong>未启用</strong></div>
+          <label class="sync-switch" style="margin-top:8px;">
+            <input type="checkbox" id="lan-enable-switch" />
+            <span>启用局域网同步</span>
+          </label>
           <div class="sync-field">
             <label>服务端口</label>
             <input type="number" id="lan-port-input" value="18080" min="1" max="65535" style="flex:1;min-width:0;height:30px;padding:0 8px;border:1px solid #d5d8dc;border-radius:4px;font-size:13px;background:#fff;outline:none;" />
           </div>
           <div class="sync-actions">
-            <button id="lan-start-btn" class="primary">启动本机服务</button>
-            <button id="lan-stop-btn">停止服务</button>
             <button id="lan-copy-token">复制配对码</button>
           </div>
           <label class="sync-switch" style="margin-top:8px;">
