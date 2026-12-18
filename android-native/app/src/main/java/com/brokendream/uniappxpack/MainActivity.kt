@@ -121,14 +121,18 @@ class MainActivity : Activity() {
         setContentView(rootView)
 
         uiWebView.setOnTouchListener { v, event ->
-            if (uiOverlayActive) return@setOnTouchListener false
+            if (uiOverlayActive) {
+                v.onTouchEvent(event)
+                return@setOnTouchListener true
+            }
             val topPx = dp(topBarHeightDp).toFloat()
             val dockPx = dp(bottomDockHeightDp).toFloat()
             val ttsBarPx = if (ttsBarActive) dp(ttsBarHeightDp).toFloat() else 0f
             val y = event.y
             val h = v.height.toFloat()
             if (y <= topPx || y >= h - dockPx - ttsBarPx) {
-                false
+                v.onTouchEvent(event)
+                true
             } else {
                 val wv = getActiveWebView()
                 if (wv != null) {
