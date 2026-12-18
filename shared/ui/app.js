@@ -542,8 +542,7 @@
   const syncConflictsCount = $('sync-conflicts-count');
   const lanStatusLine = $('lan-status-line');
   const lanPortInput = $('lan-port-input');
-  const lanStartBtn = $('lan-start-btn');
-  const lanStopBtn = $('lan-stop-btn');
+  const lanEnableSwitch = $('lan-enable-switch');
   const lanCopyTokenBtn = $('lan-copy-token');
   const lanAutoPush = $('lan-auto-push');
   const lanConnectHost = $('lan-connect-host');
@@ -1311,16 +1310,25 @@
   // ── 局域网同步 ──
   let lanTabsPollTimer = null;
 
+  function setLanControlsEnabled(enabled) {
+    const els = [lanPortInput, lanCopyTokenBtn, lanAutoPush, lanConnectHost, lanConnectPort, lanConnectToken, lanConnectBtn];
+    els.forEach(el => { if (el) el.disabled = !enabled; });
+    if (lanDevicesList) {
+      lanDevicesList.querySelectorAll('button').forEach(b => { b.disabled = !enabled; });
+    }
+  }
+
   function renderLanStatus(status) {
     if (!lanStatusLine) return;
-    if (status && status.running) {
+    const running = !!(status && status.running);
+    if (lanEnableSwitch) lanEnableSwitch.checked = running;
+    if (running) {
       const ipList = Array.isArray(status.ips) && status.ips.length ? status.ips.map(i => i.address + ':' + status.port).join(' / ') : ('端口 ' + status.port);
       lanStatusLine.innerHTML = '本机服务：<strong>运行中</strong><br>地址：' + ipList + '<br>配对码：' + (status.token || '');
-      if (lanPortInput) lanPortInput.disabled = true;
     } else {
-      lanStatusLine.innerHTML = '本机服务：<strong>未启动</strong>';
-      if (lanPortInput) lanPortInput.disabled = false;
+      lanStatusLine.innerHTML = '本机服务：<strong>未启用</strong>';
     }
+    setLanControlsEnabled(running);
   }
 
   async function refreshLanStatus() {
@@ -1395,6 +1403,9 @@
       item.appendChild(actions);
       lanDevicesList.appendChild(item);
     });
+    if (typeof setLanControlsEnabled === 'function') {
+      setLanControlsEnabled(!!(lanEnableSwitch && lanEnableSwitch.checked));
+    }
   }
 
   async function refreshLanDevices() {
@@ -1403,25 +1414,26 @@
     renderLanDevices(list);
   }
 
-  if (lanStartBtn) {
-    lanStartBtn.addEventListener('click', async () => {
-      if (typeof shell.lanStartServer !== 'function') { toast('当前平台不支持', 2000); return; }
-      const port = lanPortInput ? (parseInt(lanPortInput.value, 10) || 18080) : 18080;
-      const r = await shell.lanStartServer(port).catch(() => ({ ok: false, error: '未知错误' }));
-      if (r && r.ok) {
-        toast('本机服务已启动 · 端口 ' + r.port, 2500);
-        renderLanStatus({ running: true, port: r.port, token: r.token, ips: r.ips });
+  if (lanEnableSwitch) {
+    lanEnableSwitch.addEventListener('change', async () => {
+      if (lanEnableSwitch.checked) {
+        if (typeof shell.lanStartServer !== 'function') { toast('当前平台不支持', 2000); lanEnableSwitch.checked = false; return; }
+        const port = lanPortInput ? (parseInt(lanPortInput.value, 10) || 18080) : 18080;
+        const r = await shell.lanStartServer(port).catch(() => ({ ok: false, error: '未知错误' }));
+        if (r && r.ok) {
+          toast('局域网同步已启用 · 端口 ' + r.port, 2500);
+          renderLanStatus({ running: true, port: r.port, token: r.token, ips: r.ips });
+        } else {
+          toast('启用失败：' + ((r && r.error) || '未知错误'), 3000);
+          lanEnableSwitch.checked = false;
+        }
       } else {
-        toast('启动失败：' + ((r && r.error) || '未知错误'), 3000);
+        if (typeof shell.lanStopServer === 'function') {
+          await shell.lanStopServer().catch(() => {});
+          toast('局域网同步已关闭', 2000);
+        }
+        renderLanStatus({ running: false });
       }
-    });
-  }
-  if (lanStopBtn) {
-    lanStopBtn.addEventListener('click', async () => {
-      if (typeof shell.lanStopServer !== 'function') return;
-      await shell.lanStopServer().catch(() => {});
-      toast('本机服务已停止', 2000);
-      renderLanStatus({ running: false });
     });
   }
   if (lanCopyTokenBtn) {
@@ -1712,6 +1724,17 @@
       parts.push('滚动偏移：' + (value.scrollRatio !== undefined ? value.scrollRatio : 0.35));
       return parts.join('\n');
     }
+    if (type === 'bookmark-order') {
+      const order = value && value.order ? value.order : {};
+      let total = 0;
+      const parts = [];
+      for (const pid of Object.keys(order)) {
+        const ids = order[pid] || [];
+        total += ids.length;
+        parts.push((pid === '' ? '根目录' : pid) + ': ' + ids.join(', '));
+      }
+      return '排序（共 ' + total + ' 项）\n' + parts.slice(0, 5).join('\n');
+    }
     try { return JSON.stringify(value).substring(0, 200); } catch (e) { return String(value); }
   }
 
@@ -1761,7 +1784,7 @@
           itemEl.appendChild(reason);
           const keyEl = document.createElement('div');
           keyEl.className = 'conflict-key';
-          keyEl.textContent = it.type === 'settings' ? 'TTS 设置' : (it.key || '');
+          keyEl.textContent = it.type === 'settings' ? 'TTS 设置' : (it.type === 'bookmark-order' ? '书签排序' : (it.key || ''));
           itemEl.appendChild(keyEl);
           const compare = document.createElement('div');
           compare.className = 'conflict-compare';
