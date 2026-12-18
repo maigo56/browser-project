@@ -823,16 +823,29 @@ class MainActivity : Activity() {
         private fun handleClient(client: java.net.Socket) {
             try {
                 client.soTimeout = 10000
-                val reader = java.io.BufferedReader(java.io.InputStreamReader(client.getInputStream(), Charsets.UTF_8))
-                val requestLine = reader.readLine() ?: return
-                val parts = requestLine.split(" ")
+                val input = java.io.BufferedInputStream(client.getInputStream())
+                val headerLines = mutableListOf<String>()
+                val lineBuf = java.io.ByteArrayOutputStream()
+                while (true) {
+                    val b = input.read()
+                    if (b == -1) return
+                    if (b == 0x0A) {
+                        val line = lineBuf.toString("UTF-8").trimEnd('\r')
+                        lineBuf.reset()
+                        if (line.isEmpty()) break
+                        headerLines.add(line)
+                    } else {
+                        lineBuf.write(b)
+                    }
+                }
+                if (headerLines.isEmpty()) return
+                val parts = headerLines[0].split(" ")
                 if (parts.size < 3) return
                 val method = parts[0].uppercase()
                 val path = parts[1].split("?")[0]
                 val headers = mutableMapOf<String, String>()
-                while (true) {
-                    val line = reader.readLine() ?: break
-                    if (line.isEmpty()) break
+                for (i in 1 until headerLines.size) {
+                    val line = headerLines[i]
                     val idx = line.indexOf(":")
                     if (idx > 0) {
                         val k = line.substring(0, idx).trim().lowercase()
@@ -842,14 +855,14 @@ class MainActivity : Activity() {
                 }
                 val contentLength = headers["content-length"]?.toIntOrNull() ?: 0
                 val body = if (contentLength > 0 && contentLength <= 5 * 1024 * 1024) {
-                    val buf = CharArray(contentLength)
+                    val buf = ByteArray(contentLength)
                     var read = 0
                     while (read < contentLength) {
-                        val n = reader.read(buf, read, contentLength - read)
+                        val n = input.read(buf, read, contentLength - read)
                         if (n < 0) break
                         read += n
                     }
-                    String(buf, 0, read)
+                    String(buf, 0, read, Charsets.UTF_8)
                 } else ""
                 val (status, responseBody) = dispatchLanRequest(method, path, headers, body)
                 val bodyBytes = responseBody.toByteArray(Charsets.UTF_8)
