@@ -962,6 +962,75 @@ function compareHistory(local, remote) {
   return diffs;
 }
 
+function extractBookmarkOrder(list) {
+  const groups = {};
+  for (const item of list) {
+    const pid = item.parentId || '';
+    if (!groups[pid]) groups[pid] = [];
+    groups[pid].push(item.id);
+  }
+  return groups;
+}
+
+function isOrderDifferent(a, b) {
+  if (a.length !== b.length) return true;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return true;
+  }
+  return false;
+}
+
+function detectOrderConflict(localList, remoteList) {
+  const lo = extractBookmarkOrder(localList);
+  const ro = extractBookmarkOrder(remoteList);
+  const allParents = new Set([...Object.keys(lo), ...Object.keys(ro)]);
+  for (const pid of allParents) {
+    const lArr = lo[pid] || [];
+    const rArr = ro[pid] || [];
+    if (lArr.length < 2 || rArr.length < 2) continue;
+    const rSet = new Set(rArr);
+    const lSet = new Set(lArr);
+    const lCommon = lArr.filter(id => rSet.has(id));
+    const rCommon = rArr.filter(id => lSet.has(id));
+    if (lCommon.length >= 2 && isOrderDifferent(lCommon, rCommon)) return true;
+  }
+  return false;
+}
+
+function applyBookmarkOrder(list, orderMap) {
+  const groups = {};
+  for (const item of list) {
+    const pid = item.parentId || '';
+    if (!groups[pid]) groups[pid] = [];
+    groups[pid].push(item);
+  }
+  const result = [];
+  const rootOrder = orderMap[''] || [];
+  const rootItems = groups[''] || [];
+  const rootUsed = new Set();
+  for (const id of rootOrder) {
+    const it = rootItems.find(x => x.id === id);
+    if (it) { result.push(it); rootUsed.add(id); }
+  }
+  for (const it of rootItems) {
+    if (!rootUsed.has(it.id)) result.push(it);
+  }
+  for (const pid of Object.keys(groups)) {
+    if (pid === '') continue;
+    const order = orderMap[pid] || [];
+    const items = groups[pid];
+    const used = new Set();
+    for (const id of order) {
+      const it = items.find(x => x.id === id);
+      if (it) { result.push(it); used.add(id); }
+    }
+    for (const it of items) {
+      if (!used.has(it.id)) result.push(it);
+    }
+  }
+  return result;
+}
+
 function mergeBookmarks(localList, remoteList) {
   const result = localList.slice();
   const conflicts = [];
@@ -990,6 +1059,17 @@ function mergeBookmarks(localList, remoteList) {
   for (const rf of remoteFolders) {
     if (!localIds.has(rf.id)) result.push(rf);
   }
+  try {
+    if (detectOrderConflict(localList, remoteList)) {
+      conflicts.push({
+        type: 'bookmark-order',
+        key: '__bookmark_order__',
+        reason: '书签排序不一致',
+        local: { order: extractBookmarkOrder(localList) },
+        remote: { order: extractBookmarkOrder(remoteList) }
+      });
+    }
+  } catch (e) {}
   return { merged: result, conflicts };
 }
 
@@ -1843,6 +1923,13 @@ ipcMain.handle('sync:resolve-conflict-item', (e, conflictId, itemId, choice) => 
   } else if (choice === 'remote' && item.type === 'settings') {
     writeSettings(item.remote);
     loadTtsOptions();
+  } else if (choice === 'remote' && item.type === 'bookmark-order') {
+    try {
+      const bms = readBookmarks();
+      const order = item.remote && item.remote.order ? item.remote.order : {};
+      const newBms = applyBookmarkOrder(bms, order);
+      writeBookmarks(newBms);
+    } catch (e) {}
   }
   writeConflicts(list);
   return list;
