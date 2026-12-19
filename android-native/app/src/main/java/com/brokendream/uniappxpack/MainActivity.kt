@@ -1064,10 +1064,15 @@ class MainActivity : Activity() {
                         ni.put("type", it.optString("type", ""))
                         ni.put("key", it.optString("key", ""))
                         ni.put("reason", it.optString("reason", ""))
-                        ni.put("local", it.opt("local") ?: JSONObject.NULL)
-                        ni.put("remote", it.opt("remote") ?: JSONObject.NULL)
+                        ni.put("local", it.opt("remote") ?: JSONObject.NULL)
+                        ni.put("remote", it.opt("local") ?: JSONObject.NULL)
                         val resolved = if (it.isNull("resolved")) "" else it.optString("resolved", "")
-                        if (resolved == "local" || resolved == "remote") ni.put("resolved", resolved) else ni.put("resolved", JSONObject.NULL)
+                        val flippedResolved = when (resolved) {
+                            "local" -> "remote"
+                            "remote" -> "local"
+                            else -> null
+                        }
+                        if (flippedResolved != null) ni.put("resolved", flippedResolved) else ni.put("resolved", JSONObject.NULL)
                         newItems.put(ni)
                     }
                     entry.put("items", newItems)
