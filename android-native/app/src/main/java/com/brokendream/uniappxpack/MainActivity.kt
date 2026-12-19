@@ -1840,8 +1840,8 @@ class MainActivity : Activity() {
                             val pid = it.next()
                             val rArr = rOrder.optJSONArray(pid) ?: JSONArray()
                             val cArr = cOrder.optJSONArray(pid) ?: JSONArray()
-                            val rList = (0 until rArr.length()).map { rArr.optString(it2, "") }
-                            val cList = (0 until cArr.length()).map { cArr.optString(it2, "") }
+                            val rList = (0 until rArr.length()).map { idx -> rArr.optString(idx, "") }
+                            val cList = (0 until cArr.length()).map { idx -> cArr.optString(idx, "") }
                             val rSet = rList.toSet()
                             val cSet = cList.toSet()
                             val rCommon = rList.filter { cSet.contains(it) }
