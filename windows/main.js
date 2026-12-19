@@ -698,6 +698,41 @@ async function handleLanRequest(req, res) {
     }
     return;
   }
+  if (method === 'POST' && url === '/conflict-list') {
+    try {
+      const body = await readBody(req);
+      const obj = JSON.parse(body);
+      if (!obj || typeof obj !== 'object' || !Array.isArray(obj.items)) {
+        lanSendJson(res, 400, { ok: false, error: '冲突列表格式无效' });
+        return;
+      }
+      const incomingId = typeof obj.id === 'number' ? obj.id : 0;
+      const existing = readConflicts();
+      const existingId = existing && typeof existing.id === 'number' ? existing.id : 0;
+      if (incomingId && incomingId >= existingId) {
+        const entry = {
+          id: incomingId,
+          source: obj.source || 'lan',
+          createdAt: obj.createdAt || Date.now(),
+          items: obj.items.map(it => ({
+            id: it && it.id ? String(it.id) : ('ci_' + Math.random().toString(36).substring(2, 8)),
+            type: it && it.type ? it.type : '',
+            key: it && it.key ? it.key : '',
+            reason: it && it.reason ? it.reason : '',
+            local: it && it.local !== undefined ? it.local : null,
+            remote: it && it.remote !== undefined ? it.remote : null,
+            resolved: it && (it.resolved === 'local' || it.resolved === 'remote') ? it.resolved : null
+          }))
+        };
+        writeConflicts(entry);
+        sendToUi('sync:conflicts-changed', entry);
+      }
+      lanSendJson(res, 200, { ok: true });
+    } catch (e) {
+      lanSendJson(res, 400, { ok: false, error: e.message || '请求格式错误' });
+    }
+    return;
+  }
   if (method === 'POST' && url === '/peer-add') {
     try {
       const body = await readBody(req);
