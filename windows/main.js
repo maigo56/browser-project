@@ -427,7 +427,8 @@ function collectSyncPayload() {
       bookmarks: readBookmarks(),
       history: loadHistory(),
       settings: readSettings()
-    }
+    },
+    resolvedKeys: getResolvedKeyTags()
   };
 }
 
@@ -1013,6 +1014,33 @@ function performWebdavUploadSync() {
 }
 
 const conflictsPath = path.join(userDataDir, 'conflicts.json');
+const syncMetaPath = path.join(userDataDir, 'sync_meta.json');
+function readSyncMeta() {
+  const m = readJsonSafe(syncMetaPath, null);
+  if (!m || !Array.isArray(m.resolvedKeys)) return { resolvedKeys: [] };
+  return m;
+}
+function writeSyncMeta(m) { return writeJsonSafe(syncMetaPath, m); }
+function addResolvedKey(type, key) {
+  if (!type || !key) return;
+  const m = readSyncMeta();
+  const tag = type + '::' + key;
+  if (!m.resolvedKeys.some(x => x.tag === tag)) {
+    m.resolvedKeys.push({ tag: tag, type: type, key: key, resolvedAt: Date.now() });
+    if (m.resolvedKeys.length > 100) m.resolvedKeys.shift();
+    writeSyncMeta(m);
+  }
+}
+function getResolvedKeySet() {
+  const m = readSyncMeta();
+  const s = new Set();
+  for (const x of m.resolvedKeys) if (x.tag) s.add(x.tag);
+  return s;
+}
+function getResolvedKeyTags() {
+  const m = readSyncMeta();
+  return m.resolvedKeys.map(x => x.tag).filter(Boolean);
+}
 
 function readConflicts() {
   const arr = readJsonSafe(conflictsPath, null);
@@ -1123,7 +1151,8 @@ function applyBookmarkOrder(list, orderMap) {
   return result;
 }
 
-function mergeBookmarks(localList, remoteList) {
+function mergeBookmarks(localList, remoteList, resolvedSet) {
+  resolvedSet = resolvedSet || new Set();
   const result = localList.slice();
   const conflicts = [];
   const byUrl = new Map();
@@ -1137,13 +1166,19 @@ function mergeBookmarks(localList, remoteList) {
     }
     const diffs = compareBookmark(lb, rb);
     if (diffs.length > 0) {
-      conflicts.push({
-        type: 'bookmark',
-        key: rb.url,
-        reason: diffs.join(', '),
-        local: lb,
-        remote: rb
-      });
+      if (resolvedSet.has('bookmark::' + rb.url)) {
+        const idx = result.findIndex(x => x.type === 'bookmark' && x.url === rb.url);
+        if (idx >= 0) result[idx] = rb;
+        byUrl.set(rb.url, rb);
+      } else {
+        conflicts.push({
+          type: 'bookmark',
+          key: rb.url,
+          reason: diffs.join(', '),
+          local: lb,
+          remote: rb
+        });
+      }
     }
   }
   const remoteFolders = remoteList.filter(x => x.type === 'folder');
@@ -1165,7 +1200,8 @@ function mergeBookmarks(localList, remoteList) {
   return { merged: result, conflicts };
 }
 
-function mergeHistory(localList, remoteList) {
+function mergeHistory(localList, remoteList, resolvedSet) {
+  resolvedSet = resolvedSet || new Set();
   const result = localList.slice();
   const conflicts = [];
   const byKey = new Map();
@@ -1182,13 +1218,18 @@ function mergeHistory(localList, remoteList) {
     }
     const diffs = compareHistory(lh, rh);
     if (diffs.length > 0) {
-      conflicts.push({
-        type: 'history',
-        key: key,
-        reason: diffs.join(', '),
-        local: lh,
-        remote: rh
-      });
+      if (resolvedSet.has('history::' + key)) {
+        const idx = result.findIndex(h => ((h.url || '') + '|' + (h.visitedAt || 0)) === key);
+        if (idx >= 0) result[idx] = rh;
+      } else {
+        conflicts.push({
+          type: 'history',
+          key: key,
+          reason: diffs.join(', '),
+          local: lh,
+          remote: rh
+        });
+      }
     }
   }
   return { merged: result, conflicts };
@@ -1277,8 +1318,12 @@ function applySyncPayload(payload, mode, source) {
     }, conflicts: [] };
   }
   console.log('[import] merge mode: localBm=' + localBookmarks.length + ' incBm=' + incomingBookmarks.length);
-  const bm = mergeBookmarks(localBookmarks, incomingBookmarks);
-  const hist = mergeHistory(localHistory, incomingHistory);
+  const resolvedSet = new Set();
+  if (Array.isArray(payload.resolvedKeys)) {
+    for (const tag of payload.resolvedKeys) if (typeof tag === 'string') resolvedSet.add(tag);
+  }
+  const bm = mergeBookmarks(localBookmarks, incomingBookmarks, resolvedSet);
+  const hist = mergeHistory(localHistory, incomingHistory, resolvedSet);
   const sett = mergeSettings(localSettings, incomingSettings);
   console.log('[import] merge result: mergedBm=' + bm.merged.length);
   writeBookmarks(bm.merged);
@@ -2071,7 +2116,10 @@ ipcMain.handle('sync:resolve-conflict-item', (e, conflictId, itemId, choice) => 
     } catch (e) {}
   }
   writeConflicts(list);
-  if (choice === 'remote') { try { markSyncDirty(); } catch (e) {} }
+  if (item.resolved === 'local' || item.resolved === 'remote') {
+    try { addResolvedKey(item.type, item.key); } catch (e) {}
+    try { markSyncDirty(); } catch (e) {}
+  }
   return list;
 });
 ipcMain.handle('sync:export-file', async () => {
