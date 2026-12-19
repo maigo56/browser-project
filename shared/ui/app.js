@@ -552,7 +552,6 @@
   const lanPortInput = $('lan-port-input');
   const lanEnableSwitch = $('lan-enable-switch');
   const lanCopyTokenBtn = $('lan-copy-token');
-  const lanAutoPush = $('lan-auto-push');
   const lanConnectHost = $('lan-connect-host');
   const lanConnectPort = $('lan-connect-port');
   const lanConnectToken = $('lan-connect-token');
@@ -1127,10 +1126,6 @@
       if (typeof updateSyncConflictsCount === 'function') updateSyncConflictsCount();
       if (typeof refreshLanStatus === 'function') refreshLanStatus();
       if (typeof refreshLanDevices === 'function') refreshLanDevices();
-      if (lanAutoPush && typeof shell.lanGetConfig === 'function') {
-        const lanCfg = await shell.lanGetConfig().catch(() => ({ autoPush: false, serverPort: 18080 }));
-        lanAutoPush.checked = !!lanCfg.autoPush;
-      }
     } catch (e) {}
   }
 
@@ -1319,7 +1314,7 @@
   let lanTabsPollTimer = null;
 
   function setLanControlsEnabled(enabled) {
-    const els = [lanPortInput, lanCopyTokenBtn, lanAutoPush, lanConnectHost, lanConnectPort, lanConnectToken, lanConnectBtn];
+    const els = [lanPortInput, lanCopyTokenBtn, lanConnectHost, lanConnectPort, lanConnectToken, lanConnectBtn];
     els.forEach(el => { if (el) el.disabled = !enabled; });
     if (lanDevicesList) {
       lanDevicesList.querySelectorAll('button').forEach(b => { b.disabled = !enabled; });
@@ -1475,12 +1470,6 @@
       } catch (e) {
         toast('复制失败：' + (e && e.message ? e.message : e), 2500);
       }
-    });
-  }
-  if (lanAutoPush) {
-    lanAutoPush.addEventListener('change', async () => {
-      if (typeof shell.lanSetConfig !== 'function') return;
-      await shell.lanSetConfig({ autoPush: lanAutoPush.checked, serverPort: lanPortInput ? (parseInt(lanPortInput.value, 10) || 18080) : 18080 }).catch(() => {});
     });
   }
   if (lanConnectBtn) {
