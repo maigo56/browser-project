@@ -1831,6 +1831,24 @@ class MainActivity : Activity() {
                         var all = true
                         for (k in keys) if (curSett.optString(k, "") != remote.optString(k, "")) { all = false; break }
                         if (all) consistent = true
+                    } else if (type == "bookmark-order" && remote != null) {
+                        val rOrder = remote.optJSONObject("order") ?: JSONObject()
+                        val cOrder = extractBookmarkOrder(curBm)
+                        var allSame = true
+                        val it = rOrder.keys()
+                        while (it.hasNext()) {
+                            val pid = it.next()
+                            val rArr = rOrder.optJSONArray(pid) ?: JSONArray()
+                            val cArr = cOrder.optJSONArray(pid) ?: JSONArray()
+                            val rList = (0 until rArr.length()).map { rArr.optString(it2, "") }
+                            val cList = (0 until cArr.length()).map { cArr.optString(it2, "") }
+                            val rSet = rList.toSet()
+                            val cSet = cList.toSet()
+                            val rCommon = rList.filter { cSet.contains(it) }
+                            val cCommon = cList.filter { rSet.contains(it) }
+                            if (rCommon != cCommon) { allSame = false; break }
+                        }
+                        if (allSame) consistent = true
                     }
                     if (!consistent) remaining.put(item)
                 }
