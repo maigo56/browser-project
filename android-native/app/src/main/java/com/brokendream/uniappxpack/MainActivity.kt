@@ -1011,6 +1011,56 @@ class MainActivity : Activity() {
                 Pair(400, obj.toString())
             }
         }
+        if (method == "POST" && path == "/conflict-list") {
+            return try {
+                val req = JSONObject(body)
+                val items = req.optJSONArray("items")
+                if (items == null) {
+                    val obj = JSONObject()
+                    obj.put("ok", false)
+                    obj.put("error", "冲突列表格式无效")
+                    return Pair(400, obj.toString())
+                }
+                val incomingId = req.optLong("id", 0)
+                val existingList = readConflicts()
+                val existingSingle = if (existingList.length() > 0) existingList.optJSONObject(0) else null
+                val existingId = existingSingle?.optLong("id", 0) ?: 0
+                if (incomingId > 0 && incomingId >= existingId) {
+                    val entry = JSONObject()
+                    entry.put("id", incomingId)
+                    entry.put("source", req.optString("source", "lan"))
+                    entry.put("createdAt", req.optLong("createdAt", System.currentTimeMillis()))
+                    val newItems = JSONArray()
+                    for (i in 0 until items.length()) {
+                        val it = items.optJSONObject(i) ?: continue
+                        val ni = JSONObject()
+                        val origId = it.optString("id", "")
+                        ni.put("id", if (origId.isNotEmpty()) origId else "ci_" + java.util.UUID.randomUUID().toString().take(8))
+                        ni.put("type", it.optString("type", ""))
+                        ni.put("key", it.optString("key", ""))
+                        ni.put("reason", it.optString("reason", ""))
+                        ni.put("local", it.opt("local") ?: JSONObject.NULL)
+                        ni.put("remote", it.opt("remote") ?: JSONObject.NULL)
+                        val resolved = if (it.isNull("resolved")) "" else it.optString("resolved", "")
+                        if (resolved == "local" || resolved == "remote") ni.put("resolved", resolved) else ni.put("resolved", JSONObject.NULL)
+                        newItems.put(ni)
+                    }
+                    entry.put("items", newItems)
+                    val wrapper = JSONArray()
+                    wrapper.put(entry)
+                    writeConflicts(wrapper)
+                    evalUi("window.__androidConflictsChanged && window.__androidConflictsChanged();")
+                }
+                val obj = JSONObject()
+                obj.put("ok", true)
+                Pair(200, obj.toString())
+            } catch (e: Exception) {
+                val obj = JSONObject()
+                obj.put("ok", false)
+                obj.put("error", e.message ?: "请求格式错误")
+                Pair(400, obj.toString())
+            }
+        }
         if (method == "POST" && path == "/peer-add") {
             return try {
                 val req = JSONObject(body)
