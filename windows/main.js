@@ -993,6 +993,21 @@ async function lanGetTabs(deviceId) {
   return { ok: true, tabs: r.json.tabs || [] };
 }
 
+async function lanPushConflictList(deviceId) {
+  const list = readDevices();
+  const dev = list.find(d => d.id === deviceId);
+  if (!dev) return { ok: false, error: '设备未配对' };
+  const single = readConflicts();
+  if (!single || !Array.isArray(single.items) || single.items.length === 0) {
+    return { ok: true, skipped: true };
+  }
+  const r = await lanHttpRequest(dev.host, dev.port, 'POST', '/conflict-list', single, dev.token, 5000);
+  if (!r.ok || !r.json || !r.json.ok) {
+    return { ok: false, error: (r.json && r.json.error) || (r.error || ('HTTP ' + r.status)) };
+  }
+  return { ok: true };
+}
+
 async function lanCloseTab(deviceId, tabId) {
   const list = readDevices();
   const dev = list.find(d => d.id === deviceId);
@@ -2137,6 +2152,7 @@ ipcMain.handle('lan:close-tab', (e, deviceId, tabId) => lanCloseTab(deviceId, ta
 ipcMain.handle('lan:list-devices', () => lanListDevices());
 ipcMain.handle('lan:remove-device', (e, deviceId) => lanRemoveDevice(deviceId));
 ipcMain.handle('lan:update-device-autosync', (e, deviceId, autoSync) => lanUpdateDeviceAutoSync(deviceId, autoSync));
+ipcMain.handle('lan:push-conflict-list', (e, deviceId) => lanPushConflictList(deviceId));
 ipcMain.handle('sync:resolve-conflict-item', (e, conflictId, itemId, choice) => {
   const single = readConflicts();
   if (!single) return [];
