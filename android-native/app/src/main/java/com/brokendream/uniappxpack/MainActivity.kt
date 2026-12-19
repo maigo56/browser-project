@@ -1899,7 +1899,7 @@ class MainActivity : Activity() {
             try { autoCleanResolvedConflicts() } catch (e: Exception) {}
             val allConf = bmConf + histConf + settConf
             try {
-                if (mergedBm.length() != localBm.length() || mergedHist.length() != localHist.length() || allConf.isNotEmpty()) {
+                if (mergedBm.length() != localBm.length() || mergedHist.length() != localHist.length()) {
                     markSyncDirty()
                 }
             } catch (e: Exception) {}
@@ -1997,10 +1997,12 @@ class MainActivity : Activity() {
     private fun getResolvedKeyTags(): JSONArray {
         val out = JSONArray()
         val arr = readSyncMeta()
+        val cutoff = System.currentTimeMillis() - 10 * 60 * 1000
         for (i in 0 until arr.length()) {
             val o = arr.optJSONObject(i) ?: continue
             val tag = o.optString("tag", "")
-            if (tag.isNotEmpty()) out.put(tag)
+            val resolvedAt = o.optLong("resolvedAt", 0)
+            if (tag.isNotEmpty() && resolvedAt > cutoff) out.put(tag)
         }
         return out
     }
