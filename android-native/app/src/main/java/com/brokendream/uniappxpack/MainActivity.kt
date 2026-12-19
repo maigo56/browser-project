@@ -3397,6 +3397,7 @@ class MainActivity : Activity() {
                             }
                         }
                         writeConflicts(list2)
+                        evalUi("window.__androidConflictRollback && window.__androidConflictRollback(" + JSONObject.quote(itemIdCopy) + ");")
                         evalUi("window.__androidConflictsChanged && window.__androidConflictsChanged();")
                     } catch (e: Exception) {}
                 }.start()
