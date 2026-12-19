@@ -65,6 +65,8 @@
     lanCloseTab: () => Promise.resolve({ ok: false, error: '当前平台不支持' }),
     lanRemoveDevice: () => Promise.resolve([]),
     lanUpdateDeviceAutoSync: () => Promise.resolve([]),
+    lanPushConflictList: () => Promise.resolve({ ok: false, error: '当前平台不支持' }),
+    onConflictsChanged: () => () => {},
     onLanDataImported: () => () => {},
     onLanDevicesChanged: () => () => {}
   };
@@ -402,6 +404,20 @@
       lanListDevices: () => { try { return Promise.resolve(parseTabs(bridge.lanListDevices())); } catch (e) { return Promise.resolve([]); } },
       lanRemoveDevice: (deviceId) => { try { return Promise.resolve(parseTabs(bridge.lanRemoveDevice(deviceId || ''))); } catch (e) { return Promise.resolve([]); } },
       lanUpdateDeviceAutoSync: (deviceId, autoSync) => { try { return Promise.resolve(parseTabs(bridge.lanUpdateDeviceAutoSync(deviceId || '', !!autoSync))); } catch (e) { return Promise.resolve([]); } },
+      lanPushConflictList: (deviceId) => {
+        try {
+          const s = bridge.lanPushConflictList(deviceId || '');
+          const r = JSON.parse(s);
+          if (r.ok && r.pending) { return new Promise((resolve) => { window.__androidLanPending = resolve; }); }
+          return Promise.resolve(r || { ok: false, error: '解析失败' });
+        } catch (e) { return Promise.resolve({ ok: false, error: e.message || '推送失败' }); }
+      },
+      onConflictsChanged: (cb) => {
+        window.__androidConflictsChanged = function () {
+          if (typeof cb === 'function') { try { cb(); } catch (e) {} }
+        };
+        return () => { window.__androidConflictsChanged = null; };
+      },
       lanPing: (host, port) => {
         try {
           const s = bridge.lanPing(host || '', port || 0);
@@ -1499,6 +1515,13 @@
   if (typeof shell.onLanDevicesChanged === 'function') {
     shell.onLanDevicesChanged(() => {
       if (typeof refreshLanDevices === 'function') refreshLanDevices();
+    });
+  }
+
+  if (typeof shell.onConflictsChanged === 'function') {
+    shell.onConflictsChanged(() => {
+      if (typeof updateSyncConflictsCount === 'function') updateSyncConflictsCount();
+      if (panelOpen === 'conflicts') renderConflicts();
     });
   }
 
