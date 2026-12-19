@@ -2167,12 +2167,30 @@ ipcMain.handle('lan:list-devices', () => lanListDevices());
 ipcMain.handle('lan:remove-device', (e, deviceId) => lanRemoveDevice(deviceId));
 ipcMain.handle('lan:update-device-autosync', (e, deviceId, autoSync) => lanUpdateDeviceAutoSync(deviceId, autoSync));
 ipcMain.handle('lan:push-conflict-list', (e, deviceId) => lanPushConflictList(deviceId));
-ipcMain.handle('sync:resolve-conflict-item', (e, conflictId, itemId, choice) => {
+ipcMain.handle('sync:resolve-conflict-item', async (e, conflictId, itemId, choice) => {
   const single = readConflicts();
   if (!single) return [];
   const items = Array.isArray(single.items) ? single.items : [];
   const item = items.find(it => it.id === itemId);
   if (!item) return [single];
+  let oldBookmarkEntry = null, oldBookmarkOrder = null, oldHistoryEntry = null, oldSettings = null;
+  if (choice === 'remote') {
+    if (item.type === 'bookmark') {
+      const bms0 = readBookmarks();
+      const idx0 = bms0.findIndex(b => b.type === 'bookmark' && b.url === item.key);
+      if (idx0 >= 0) oldBookmarkEntry = { idx: idx0, entry: JSON.parse(JSON.stringify(bms0[idx0])) };
+    } else if (item.type === 'history') {
+      const hist0 = loadHistory();
+      for (let i = 0; i < hist0.length; i++) {
+        const k0 = (hist0[i].url || '') + '|' + String(hist0[i].visitedAt || 0);
+        if (k0 === item.key) { oldHistoryEntry = { idx: i, entry: JSON.parse(JSON.stringify(hist0[i])) }; break; }
+      }
+    } else if (item.type === 'settings') {
+      oldSettings = JSON.parse(JSON.stringify(readSettings()));
+    } else if (item.type === 'bookmark-order') {
+      oldBookmarkOrder = JSON.parse(JSON.stringify(readBookmarks()));
+    }
+  }
   item.resolved = choice === 'local' ? 'local' : (choice === 'remote' ? 'remote' : null);
   if (choice === 'remote' && item.type === 'bookmark') {
     const bms = readBookmarks();
@@ -2199,9 +2217,46 @@ ipcMain.handle('sync:resolve-conflict-item', (e, conflictId, itemId, choice) => 
     } catch (e) {}
   }
   writeConflicts(single);
-  if (item.resolved === 'local' || item.resolved === 'remote') {
-    try { markSyncDirty(); } catch (e) {}
+  let anySuccess = false;
+  let anyTried = false;
+  const devList = readDevices();
+  for (const dev of devList) {
+    if (!dev.host || !dev.port || !dev.token) continue;
+    anyTried = true;
+    try {
+      const payload = collectSyncPayload();
+      const r = await lanHttpRequest(dev.host, dev.port, 'POST', '/data', payload, dev.token, 15000);
+      if (r.ok && r.json && r.json.ok) anySuccess = true;
+    } catch (err) {}
   }
+  if (!anyTried || anySuccess) {
+    return [single];
+  }
+  item.resolved = null;
+  if (choice === 'remote') {
+    if (oldBookmarkEntry) {
+      const bms2 = readBookmarks();
+      if (oldBookmarkEntry.idx >= 0 && oldBookmarkEntry.idx < bms2.length) {
+        bms2[oldBookmarkEntry.idx] = oldBookmarkEntry.entry;
+        writeBookmarks(bms2);
+      }
+    }
+    if (oldHistoryEntry) {
+      const hist2 = loadHistory();
+      if (oldHistoryEntry.idx >= 0 && oldHistoryEntry.idx < hist2.length) {
+        hist2[oldHistoryEntry.idx] = oldHistoryEntry.entry;
+        scheduleHistoryWrite();
+      }
+    }
+    if (oldSettings) {
+      writeSettings(oldSettings);
+      loadTtsOptions();
+    }
+    if (oldBookmarkOrder) {
+      writeBookmarks(oldBookmarkOrder);
+    }
+  }
+  writeConflicts(single);
   return [single];
 });
 ipcMain.handle('sync:export-file', async () => {
