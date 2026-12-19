@@ -1039,7 +1039,10 @@ function getResolvedKeySet() {
 }
 function getResolvedKeyTags() {
   const m = readSyncMeta();
-  return m.resolvedKeys.map(x => x.tag).filter(Boolean);
+  const cutoff = Date.now() - 10 * 60 * 1000;
+  return m.resolvedKeys
+    .filter(x => x.tag && (x.resolvedAt || 0) > cutoff)
+    .map(x => x.tag);
 }
 
 function readConflicts() {
@@ -1352,7 +1355,7 @@ function applySyncPayload(payload, mode, source) {
   const allConflicts = [].concat(bm.conflicts, hist.conflicts, sett.conflicts);
   const bmLenChanged = bm.merged.length !== localBookmarks.length;
   const histLenChanged = hist.merged.length !== localHistory.length;
-  if (bmLenChanged || histLenChanged || allConflicts.length > 0) {
+  if (bmLenChanged || histLenChanged) {
     try { markSyncDirty(); } catch (e) {}
   }
   if (allConflicts.length > 0) {
