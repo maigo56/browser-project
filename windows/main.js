@@ -728,15 +728,19 @@ async function handleLanRequest(req, res) {
           id: incomingId,
           source: obj.source || 'lan',
           createdAt: obj.createdAt || Date.now(),
-          items: obj.items.map(it => ({
-            id: it && it.id ? String(it.id) : ('ci_' + Math.random().toString(36).substring(2, 8)),
-            type: it && it.type ? it.type : '',
-            key: it && it.key ? it.key : '',
-            reason: it && it.reason ? it.reason : '',
-            local: it && it.local !== undefined ? it.local : null,
-            remote: it && it.remote !== undefined ? it.remote : null,
-            resolved: it && (it.resolved === 'local' || it.resolved === 'remote') ? it.resolved : null
-          }))
+          items: obj.items.map(it => {
+            const origResolved = it && (it.resolved === 'local' || it.resolved === 'remote') ? it.resolved : null;
+            const flippedResolved = origResolved === 'local' ? 'remote' : (origResolved === 'remote' ? 'local' : null);
+            return {
+              id: it && it.id ? String(it.id) : ('ci_' + Math.random().toString(36).substring(2, 8)),
+              type: it && it.type ? it.type : '',
+              key: it && it.key ? it.key : '',
+              reason: it && it.reason ? it.reason : '',
+              local: it && it.remote !== undefined ? it.remote : null,
+              remote: it && it.local !== undefined ? it.local : null,
+              resolved: flippedResolved
+            };
+          })
         };
         writeConflicts(entry);
         sendToUi('sync:conflicts-changed', entry);
