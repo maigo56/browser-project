@@ -1084,8 +1084,10 @@ class MainActivity : Activity() {
     private fun lanStartServerSync(port: Int): JSONObject {
         val obj = JSONObject()
         if (lanServer != null && lanServer?.running == true) {
-            obj.put("ok", false)
-            obj.put("error", "服务已在运行")
+            obj.put("ok", true)
+            obj.put("port", lanServerPort)
+            obj.put("token", lanServerToken)
+            obj.put("ips", getLocalIps())
             return obj
         }
         val cfg = readLanConfig()
@@ -1376,8 +1378,6 @@ class MainActivity : Activity() {
     private fun onLanAutoPush() {
         Thread {
             try {
-                val lanCfg = readLanConfig()
-                if (!lanCfg.optBoolean("autoPush", false)) return@Thread
                 val list = readDevices()
                 if (list.length() == 0) return@Thread
                 val payload = collectSyncPayload()
@@ -1463,7 +1463,12 @@ class MainActivity : Activity() {
             val cfg = readWebdav()
             val lanCfg = readLanConfig()
             val webdavEnabled = cfg.optBoolean("autoSync", false) && cfg.optString("url", "").isNotBlank()
-            val lanEnabled = lanCfg.optBoolean("autoPush", false) && readDevices().length() > 0
+            var lanEnabled = false
+            val devList = readDevices()
+            for (i in 0 until devList.length()) {
+                val d = devList.optJSONObject(i) ?: continue
+                if (!d.has("autoSync") || d.optBoolean("autoSync", true)) { lanEnabled = true; break }
+            }
             if (!webdavEnabled && !lanEnabled) return
             syncDirtyRunnable?.let { syncHandler.removeCallbacks(it) }
             val r = Runnable {
@@ -1842,6 +1847,11 @@ class MainActivity : Activity() {
             writeHistory(mergedHist)
             try { autoCleanResolvedConflicts() } catch (e: Exception) {}
             val allConf = bmConf + histConf + settConf
+            try {
+                if (mergedBm.length() != localBm.length() || mergedHist.length() != localHist.length() || allConf.isNotEmpty()) {
+                    markSyncDirty()
+                }
+            } catch (e: Exception) {}
             if (allConf.isNotEmpty()) {
                 val existing = readConflicts()
                 val entry = JSONObject()
@@ -3068,6 +3078,7 @@ class MainActivity : Activity() {
                     } catch (e: Exception) {}
                 }
             }
+            if (ch == "remote") { try { markSyncDirty() } catch (e: Exception) {} }
             writeConflicts(list)
             return list.toString()
         }
