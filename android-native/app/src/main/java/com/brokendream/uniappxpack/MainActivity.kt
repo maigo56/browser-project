@@ -1704,7 +1704,13 @@ class MainActivity : Activity() {
             }
         }
         try {
-            if (detectOrderConflict(localArr, remoteArr)) {
+            if (resolvedSet.contains("bookmark-order::__bookmark_order__")) {
+                try {
+                    val reordered = applyBookmarkOrder(result, extractBookmarkOrder(remoteArr))
+                    while (result.length() > 0) result.remove(0)
+                    for (k in 0 until reordered.length()) result.put(reordered.get(k))
+                } catch (e: Exception) {}
+            } else if (detectOrderConflict(localArr, remoteArr)) {
                 val c = JSONObject()
                 c.put("type", "bookmark-order")
                 c.put("key", "__bookmark_order__")
