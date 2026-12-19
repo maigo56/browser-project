@@ -1904,9 +1904,8 @@ class MainActivity : Activity() {
                 }
             } catch (e: Exception) {}
             if (allConf.isNotEmpty()) {
-                val existing = readConflicts()
                 val entry = JSONObject()
-                entry.put("id", "c_" + System.currentTimeMillis() + "_" + java.util.UUID.randomUUID().toString().take(6))
+                entry.put("id", System.currentTimeMillis())
                 entry.put("source", source)
                 entry.put("createdAt", System.currentTimeMillis())
                 val items = JSONArray()
@@ -1924,8 +1923,6 @@ class MainActivity : Activity() {
                 entry.put("items", items)
                 val newList = JSONArray()
                 newList.put(entry)
-                val keep = minOf(existing.length(), 9)
-                for (i in 0 until keep) newList.put(existing.get(i))
                 writeConflicts(newList)
             }
             result.put("ok", true)
@@ -1951,69 +1948,52 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun readSyncMeta(): JSONArray {
-        val s = prefs.getString("sync_resolved_keys", "[]") ?: "[]"
-        return try { JSONArray(s) } catch (e: Exception) { JSONArray() }
-    }
-
-    private fun writeSyncMeta(arr: JSONArray) {
-        prefs.edit().putString("sync_resolved_keys", arr.toString()).apply()
-    }
-
-    private fun addResolvedKey(type: String?, key: String?) {
-        if (type.isNullOrBlank() || key.isNullOrBlank()) return
-        val arr = readSyncMeta()
-        val tag = type + "::" + key
-        for (i in 0 until arr.length()) {
-            val o = arr.optJSONObject(i) ?: continue
-            if (o.optString("tag", "") == tag) return
-        }
-        val obj = JSONObject()
-        obj.put("tag", tag)
-        obj.put("type", type)
-        obj.put("key", key)
-        obj.put("resolvedAt", System.currentTimeMillis())
-        arr.put(obj)
-        if (arr.length() > 100) {
-            val trimmed = JSONArray()
-            for (i in arr.length() - 100 until arr.length()) trimmed.put(arr.get(i))
-            writeSyncMeta(trimmed)
-        } else {
-            writeSyncMeta(arr)
-        }
-    }
-
-    private fun getResolvedKeySet(): MutableSet<String> {
-        val set = mutableSetOf<String>()
-        val arr = readSyncMeta()
-        for (i in 0 until arr.length()) {
-            val o = arr.optJSONObject(i) ?: continue
-            val tag = o.optString("tag", "")
-            if (tag.isNotEmpty()) set.add(tag)
-        }
-        return set
-    }
-
     private fun getResolvedKeyTags(): JSONArray {
         val out = JSONArray()
-        val arr = readSyncMeta()
-        val cutoff = System.currentTimeMillis() - 10 * 60 * 1000
-        for (i in 0 until arr.length()) {
-            val o = arr.optJSONObject(i) ?: continue
-            val tag = o.optString("tag", "")
-            val resolvedAt = o.optLong("resolvedAt", 0)
-            if (tag.isNotEmpty() && resolvedAt > cutoff) out.put(tag)
+        val list = readConflicts()
+        if (list.length() == 0) return out
+        val single = list.optJSONObject(0) ?: return out
+        val items = single.optJSONArray("items") ?: return out
+        for (i in 0 until items.length()) {
+            val it = items.optJSONObject(i) ?: continue
+            val resolved = if (it.isNull("resolved")) "" else it.optString("resolved", "")
+            if ((resolved == "local" || resolved == "remote") && it.optString("type", "").isNotEmpty() && it.optString("key", "").isNotEmpty()) {
+                out.put(it.optString("type", "") + "::" + it.optString("key", ""))
+            }
         }
         return out
     }
 
     private fun readConflicts(): JSONArray {
-        val s = prefs.getString("conflicts", "[]") ?: "[]"
-        return try { JSONArray(s) } catch (e: Exception) { JSONArray() }
+        val s = prefs.getString("conflicts", "") ?: ""
+        if (s.isBlank()) return JSONArray()
+        return try {
+            val parsed = org.json.JSONTokener(s).nextValue()
+            if (parsed is JSONObject) {
+                if (parsed.optJSONArray("items") != null) {
+                    val arr = JSONArray()
+                    arr.put(parsed)
+                    arr
+                } else JSONArray()
+            } else if (parsed is JSONArray) {
+                parsed
+            } else JSONArray()
+        } catch (e: Exception) { JSONArray() }
     }
 
     private fun writeConflicts(arr: JSONArray) {
-        prefs.edit().putString("conflicts", arr.toString()).apply()
+        try {
+            if (arr.length() == 0) {
+                prefs.edit().remove("conflicts").apply()
+                return
+            }
+            val first = arr.optJSONObject(0)
+            if (first == null) {
+                prefs.edit().remove("conflicts").apply()
+                return
+            }
+            prefs.edit().putString("conflicts", first.toString()).apply()
+        } catch (e: Exception) {}
     }
 
     private fun pruneResolvedConflicts(): JSONArray {
@@ -3188,7 +3168,6 @@ class MainActivity : Activity() {
             if (ch == "remote") { try { markSyncDirty() } catch (e: Exception) {} }
             writeConflicts(list)
             if (target.optString("resolved", "") == "local" || target.optString("resolved", "") == "remote") {
-                try { addResolvedKey(target.optString("type", ""), target.optString("key", "")) } catch (e: Exception) {}
                 try { markSyncDirty() } catch (e: Exception) {}
             }
             return list.toString()
