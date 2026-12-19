@@ -67,6 +67,7 @@
     lanUpdateDeviceAutoSync: () => Promise.resolve([]),
     lanPushConflictList: () => Promise.resolve({ ok: false, error: '当前平台不支持' }),
     onConflictsChanged: () => () => {},
+    onConflictRollback: () => () => {},
     onLanDataImported: () => () => {},
     onLanDevicesChanged: () => () => {}
   };
@@ -411,6 +412,12 @@
           if (r.ok && r.pending) { return new Promise((resolve) => { window.__androidLanPending = resolve; }); }
           return Promise.resolve(r || { ok: false, error: '解析失败' });
         } catch (e) { return Promise.resolve({ ok: false, error: e.message || '推送失败' }); }
+      },
+      onConflictRollback: (cb) => {
+        window.__androidConflictRollback = function (itemId) {
+          if (typeof cb === 'function') { try { cb(itemId); } catch (e) {} }
+        };
+        return () => { window.__androidConflictRollback = null; };
       },
       onConflictsChanged: (cb) => {
         window.__androidConflictsChanged = function () {
@@ -1525,6 +1532,14 @@
     });
   }
 
+  if (typeof shell.onConflictRollback === 'function') {
+    shell.onConflictRollback(() => {
+      toast('推送失败，已回滚（对方设备可能未连接）', 3500);
+      if (panelOpen === 'conflicts') renderConflicts();
+      if (typeof updateSyncConflictsCount === 'function') updateSyncConflictsCount();
+    });
+  }
+
   if (typeof shell.onLanDataImported === 'function') {
     shell.onLanDataImported((result) => {
       if (!result || !result.ok) return;
@@ -1860,22 +1875,26 @@
           if (it.resolved === 'local') btnLocal.classList.add('chosen');
           btnLocal.addEventListener('click', () => {
             if (it.resolved === 'local') return;
-            shell.resolveConflictItem(entry.id, it.id, 'local').then(() => {
+            console.log('[conflict] click local:', entry.id, it.id);
+            shell.resolveConflictItem(entry.id, it.id, 'local').then((r) => {
+              console.log('[conflict] local result len:', r ? r.length : 'null');
               renderConflicts();
               updateSyncConflictsCount();
-            }).catch(() => {});
+            }).catch((e) => { console.error('[conflict] local error:', e); });
           });
           const btnRemote = document.createElement('button');
           btnRemote.textContent = '以远程为准';
           if (it.resolved === 'remote') btnRemote.classList.add('chosen');
           btnRemote.addEventListener('click', () => {
             if (it.resolved === 'remote') return;
-            shell.resolveConflictItem(entry.id, it.id, 'remote').then(() => {
+            console.log('[conflict] click remote:', entry.id, it.id);
+            shell.resolveConflictItem(entry.id, it.id, 'remote').then((r) => {
+              console.log('[conflict] remote result len:', r ? r.length : 'null');
               renderConflicts();
               updateSyncConflictsCount();
               renderBookmarks();
               updateBookmarkButtonState();
-            }).catch(() => {});
+            }).catch((e) => { console.error('[conflict] remote error:', e); });
           });
           actions.appendChild(btnLocal);
           actions.appendChild(btnRemote);
