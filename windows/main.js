@@ -1290,6 +1290,20 @@ function autoCleanResolvedConflicts() {
           let all = true;
           for (const k of keys) if (String(curSett[k] ?? '') !== String(item.remote[k] ?? '')) { all = false; break; }
           if (all) consistent = true;
+        } else if (item.type === 'bookmark-order') {
+          const rOrder = (item.remote && item.remote.order) || {};
+          const cOrder = extractBookmarkOrder(curBm);
+          let allSame = true;
+          for (const pid of Object.keys(rOrder)) {
+            const rIds = rOrder[pid] || [];
+            const cIds = cOrder[pid] || [];
+            const rSet = new Set(rIds);
+            const cSet = new Set(cIds);
+            const rCommon = rIds.filter(id => cSet.has(id));
+            const cCommon = cIds.filter(id => rSet.has(id));
+            if (JSON.stringify(rCommon) !== JSON.stringify(cCommon)) { allSame = false; break; }
+          }
+          if (allSame) consistent = true;
         }
         if (!consistent) remaining.push(item);
       }
