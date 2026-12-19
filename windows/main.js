@@ -673,6 +673,20 @@ async function handleLanRequest(req, res) {
       const payload = JSON.parse(body);
       const result = applySyncPayload(payload, 'merge', 'lan');
       sendToUi('lan:data-imported', result);
+      if (result && result.ok && Array.isArray(result.conflicts) && result.conflicts.length > 0) {
+        try {
+          let srcIp = (req.socket && req.socket.remoteAddress) || '';
+          if (srcIp.startsWith('::ffff:')) srcIp = srcIp.substring(7);
+          const devList = readDevices();
+          const dev = devList.find(d => d.host === srcIp);
+          if (dev && dev.port && dev.token) {
+            const single = readConflicts();
+            if (single && Array.isArray(single.items) && single.items.length > 0) {
+              await lanHttpRequest(dev.host, dev.port, 'POST', '/conflict-list', single, dev.token, 5000);
+            }
+          }
+        } catch (e) {}
+      }
       lanSendJson(res, 200, { ok: true, result: result });
     } catch (e) {
       lanSendJson(res, 400, { ok: false, error: e.message || '请求格式错误' });
