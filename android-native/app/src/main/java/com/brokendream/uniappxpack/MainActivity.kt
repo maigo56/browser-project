@@ -1521,6 +1521,7 @@ class MainActivity : Activity() {
         data.put("history", readHistory())
         data.put("settings", readSettings())
         obj.put("data", data)
+        obj.put("resolvedKeys", getResolvedKeyTags())
         return obj
     }
 
@@ -1655,7 +1656,7 @@ class MainActivity : Activity() {
         return result
     }
 
-    private fun mergeBookmarks(localArr: JSONArray, remoteArr: JSONArray): Pair<JSONArray, MutableList<JSONObject>> {
+    private fun mergeBookmarks(localArr: JSONArray, remoteArr: JSONArray, resolvedSet: Set<String>): Pair<JSONArray, MutableList<JSONObject>> {
         val result = JSONArray()
         for (i in 0 until localArr.length()) localArr.optJSONObject(i)?.let { result.put(it) }
         val conflicts = mutableListOf<JSONObject>()
@@ -1675,13 +1676,23 @@ class MainActivity : Activity() {
                 } else {
                     val diffs = compareBookmark(lb, rb)
                     if (diffs.isNotEmpty()) {
-                        val c = JSONObject()
-                        c.put("type", "bookmark")
-                        c.put("key", rb.optString("url", ""))
-                        c.put("reason", diffs.joinToString(", "))
-                        c.put("local", lb)
-                        c.put("remote", rb)
-                        conflicts.add(c)
+                        if (resolvedSet.contains("bookmark::" + rb.optString("url", ""))) {
+                            for (j in 0 until result.length()) {
+                                val cur = result.optJSONObject(j) ?: continue
+                                if (cur.optString("type", "") == "bookmark" && cur.optString("url", "") == rb.optString("url", "")) {
+                                    result.put(j, rb)
+                                    break
+                                }
+                            }
+                        } else {
+                            val c = JSONObject()
+                            c.put("type", "bookmark")
+                            c.put("key", rb.optString("url", ""))
+                            c.put("reason", diffs.joinToString(", "))
+                            c.put("local", lb)
+                            c.put("remote", rb)
+                            conflicts.add(c)
+                        }
                     }
                 }
             }
@@ -1710,7 +1721,7 @@ class MainActivity : Activity() {
         return Pair(result, conflicts)
     }
 
-    private fun mergeHistory(localArr: JSONArray, remoteArr: JSONArray): Pair<JSONArray, MutableList<JSONObject>> {
+    private fun mergeHistory(localArr: JSONArray, remoteArr: JSONArray, resolvedSet: Set<String>): Pair<JSONArray, MutableList<JSONObject>> {
         val result = JSONArray()
         for (i in 0 until localArr.length()) localArr.optJSONObject(i)?.let { result.put(it) }
         val conflicts = mutableListOf<JSONObject>()
@@ -1728,13 +1739,21 @@ class MainActivity : Activity() {
             } else {
                 val diffs = compareHistory(lh, rh)
                 if (diffs.isNotEmpty()) {
-                    val c = JSONObject()
-                    c.put("type", "history")
-                    c.put("key", key)
-                    c.put("reason", diffs.joinToString(", "))
-                    c.put("local", lh)
-                    c.put("remote", rh)
-                    conflicts.add(c)
+                    if (resolvedSet.contains("history::" + key)) {
+                        for (j in 0 until result.length()) {
+                            val cur = result.optJSONObject(j) ?: continue
+                            val ck = cur.optString("url", "") + "|" + cur.optLong("visitedAt", 0)
+                            if (ck == key) { result.put(j, rh); break }
+                        }
+                    } else {
+                        val c = JSONObject()
+                        c.put("type", "history")
+                        c.put("key", key)
+                        c.put("reason", diffs.joinToString(", "))
+                        c.put("local", lh)
+                        c.put("remote", rh)
+                        conflicts.add(c)
+                    }
                 }
             }
         }
@@ -1840,8 +1859,16 @@ class MainActivity : Activity() {
             val localBm = readBookmarks()
             val localHist = readHistory()
             val localSett = readSettings()
-            val (mergedBm, bmConf) = mergeBookmarks(localBm, incBm)
-            val (mergedHist, histConf) = mergeHistory(localHist, incHist)
+            val resolvedSet = mutableSetOf<String>()
+            val incResolved = payload.optJSONArray("resolvedKeys")
+            if (incResolved != null) {
+                for (i in 0 until incResolved.length()) {
+                    val t = incResolved.optString(i, "")
+                    if (t.isNotEmpty()) resolvedSet.add(t)
+                }
+            }
+            val (mergedBm, bmConf) = mergeBookmarks(localBm, incBm, resolvedSet)
+            val (mergedHist, histConf) = mergeHistory(localHist, incHist, resolvedSet)
             val (_, settConf) = mergeSettings(localSett, incSett)
             writeBookmarks(mergedBm)
             writeHistory(mergedHist)
@@ -1898,6 +1925,60 @@ class MainActivity : Activity() {
             result.put("error", e.message ?: "导入失败")
             return result
         }
+    }
+
+    private fun readSyncMeta(): JSONArray {
+        val s = prefs.getString("sync_resolved_keys", "[]") ?: "[]"
+        return try { JSONArray(s) } catch (e: Exception) { JSONArray() }
+    }
+
+    private fun writeSyncMeta(arr: JSONArray) {
+        prefs.edit().putString("sync_resolved_keys", arr.toString()).apply()
+    }
+
+    private fun addResolvedKey(type: String?, key: String?) {
+        if (type.isNullOrBlank() || key.isNullOrBlank()) return
+        val arr = readSyncMeta()
+        val tag = type + "::" + key
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            if (o.optString("tag", "") == tag) return
+        }
+        val obj = JSONObject()
+        obj.put("tag", tag)
+        obj.put("type", type)
+        obj.put("key", key)
+        obj.put("resolvedAt", System.currentTimeMillis())
+        arr.put(obj)
+        if (arr.length() > 100) {
+            val trimmed = JSONArray()
+            for (i in arr.length() - 100 until arr.length()) trimmed.put(arr.get(i))
+            writeSyncMeta(trimmed)
+        } else {
+            writeSyncMeta(arr)
+        }
+    }
+
+    private fun getResolvedKeySet(): MutableSet<String> {
+        val set = mutableSetOf<String>()
+        val arr = readSyncMeta()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val tag = o.optString("tag", "")
+            if (tag.isNotEmpty()) set.add(tag)
+        }
+        return set
+    }
+
+    private fun getResolvedKeyTags(): JSONArray {
+        val out = JSONArray()
+        val arr = readSyncMeta()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val tag = o.optString("tag", "")
+            if (tag.isNotEmpty()) out.put(tag)
+        }
+        return out
     }
 
     private fun readConflicts(): JSONArray {
@@ -3080,6 +3161,10 @@ class MainActivity : Activity() {
             }
             if (ch == "remote") { try { markSyncDirty() } catch (e: Exception) {} }
             writeConflicts(list)
+            if (target.optString("resolved", "") == "local" || target.optString("resolved", "") == "remote") {
+                try { addResolvedKey(target.optString("type", ""), target.optString("key", "")) } catch (e: Exception) {}
+                try { markSyncDirty() } catch (e: Exception) {}
+            }
             return list.toString()
         }
 
