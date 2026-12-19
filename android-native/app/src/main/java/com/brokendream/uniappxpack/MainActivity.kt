@@ -1395,6 +1395,40 @@ class MainActivity : Activity() {
         return result
     }
 
+    private fun lanPushConflictListSync(deviceId: String): JSONObject {
+        val result = JSONObject()
+        val dev = findDevice(deviceId)
+        if (dev == null) {
+            result.put("ok", false)
+            result.put("error", "设备未配对")
+            return result
+        }
+        val existing = readConflicts()
+        if (existing.length() == 0) {
+            result.put("ok", true)
+            result.put("skipped", true)
+            return result
+        }
+        val single = existing.optJSONObject(0)
+        if (single == null || single.optJSONArray("items") == null) {
+            result.put("ok", true)
+            result.put("skipped", true)
+            return result
+        }
+        val host = dev.optString("host", "")
+        val port = dev.optInt("port", 0)
+        val token = dev.optString("token", "")
+        val r = lanHttpRequest(host, port, "POST", "/conflict-list", single, token, 5000)
+        val json = r.optJSONObject("json")
+        if (!r.optBoolean("ok", false) || json == null || !json.optBoolean("ok", false)) {
+            result.put("ok", false)
+            result.put("error", (json?.optString("error", "")?.takeIf { it.isNotEmpty() }) ?: r.optString("error", "HTTP " + r.optInt("status", 0)))
+            return result
+        }
+        result.put("ok", true)
+        return result
+    }
+
     private fun lanCloseTabSync(deviceId: String, tabId: Int): JSONObject {
         val result = JSONObject()
         val dev = findDevice(deviceId)
@@ -3017,6 +3051,18 @@ class MainActivity : Activity() {
 
         @JavascriptInterface
         fun lanRemoveDevice(deviceId: String?): String = lanRemoveDeviceSync(deviceId ?: "").toString()
+
+        @JavascriptInterface
+        fun lanPushConflictList(deviceId: String?): String {
+            val pending = JSONObject()
+            pending.put("ok", true)
+            pending.put("pending", true)
+            Thread {
+                val r = lanPushConflictListSync(deviceId ?: "")
+                evalUi("window.__androidLanResult && window.__androidLanResult(" + JSONObject.quote(r.toString()) + ");")
+            }.start()
+            return pending.toString()
+        }
 
         @JavascriptInterface
         fun lanUpdateDeviceAutoSync(deviceId: String?, autoSync: Boolean): String {
