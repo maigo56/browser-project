@@ -958,6 +958,31 @@ class MainActivity : Activity() {
                 val payload = JSONObject(body)
                 val result = applySyncPayload(payload, "merge", "lan")
                 evalUi("window.__androidLanDataImported && window.__androidLanDataImported(" + JSONObject.quote(result.toString()) + ");")
+                val conflictsArr = result.optJSONArray("conflicts")
+                if (result.optBoolean("ok", false) && conflictsArr != null && conflictsArr.length() > 0) {
+                    try {
+                        val devList = readDevices()
+                        var targetDev: JSONObject? = null
+                        for (i in 0 until devList.length()) {
+                            val d = devList.optJSONObject(i) ?: continue
+                            if (d.optString("host", "") == srcIp) { targetDev = d; break }
+                        }
+                        if (targetDev != null) {
+                            val existing = readConflicts()
+                            if (existing.length() > 0) {
+                                val single = existing.optJSONObject(0)
+                                if (single != null) {
+                                    val host = targetDev.optString("host", "")
+                                    val port = targetDev.optInt("port", 0)
+                                    val token = targetDev.optString("token", "")
+                                    Thread {
+                                        try { lanHttpRequest(host, port, "POST", "/conflict-list", single, token, 5000) } catch (e: Exception) {}
+                                    }.start()
+                                }
+                            }
+                        }
+                    } catch (e: Exception) {}
+                }
                 val obj = JSONObject()
                 obj.put("ok", true)
                 obj.put("result", result)
