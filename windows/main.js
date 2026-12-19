@@ -746,7 +746,9 @@ async function handleLanRequest(req, res) {
 }
 
 function startLanServer(port) {
-  if (lanServer) return Promise.resolve({ ok: false, error: '服务已在运行' });
+  if (lanServer) {
+    return Promise.resolve({ ok: true, port: lanServerPort, token: lanServerToken, ips: getLocalIps() });
+  }
   const cfg0 = readLanConfig();
   const actualPort = (typeof port === 'number' && port > 0 && port < 65536) ? port : cfg0.serverPort;
   return new Promise((resolve) => {
@@ -987,8 +989,6 @@ function lanUpdateDeviceAutoSync(deviceId, autoSync) {
 
 async function onLanAutoPush() {
   try {
-    const lanCfg = readLanConfig();
-    if (!lanCfg.autoPush) return;
     const list = readDevices();
     if (!list.length) return;
     const payload = collectSyncPayload();
@@ -1286,6 +1286,11 @@ function applySyncPayload(payload, mode, source) {
   scheduleHistoryWrite();
   try { autoCleanResolvedConflicts(); } catch (e) {}
   const allConflicts = [].concat(bm.conflicts, hist.conflicts, sett.conflicts);
+  const bmLenChanged = bm.merged.length !== localBookmarks.length;
+  const histLenChanged = hist.merged.length !== localHistory.length;
+  if (bmLenChanged || histLenChanged || allConflicts.length > 0) {
+    try { markSyncDirty(); } catch (e) {}
+  }
   if (allConflicts.length > 0) {
     const existing = readConflicts();
     const entry = {
@@ -1316,7 +1321,7 @@ function markSyncDirty() {
   const webdav = readWebdavConfig();
   const lanCfg = readLanConfig();
   const webdavEnabled = !!webdav.autoSync && !!webdav.url;
-  const lanEnabled = !!lanCfg.autoPush && readDevices().length > 0;
+  const lanEnabled = readDevices().some(d => d.autoSync !== false);
   if (!webdavEnabled && !lanEnabled) return;
   if (syncDirtyTimer) clearTimeout(syncDirtyTimer);
   syncDirtyTimer = setTimeout(() => {
@@ -2066,6 +2071,7 @@ ipcMain.handle('sync:resolve-conflict-item', (e, conflictId, itemId, choice) => 
     } catch (e) {}
   }
   writeConflicts(list);
+  if (choice === 'remote') { try { markSyncDirty(); } catch (e) {} }
   return list;
 });
 ipcMain.handle('sync:export-file', async () => {
