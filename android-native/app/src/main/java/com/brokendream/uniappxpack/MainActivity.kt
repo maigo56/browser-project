@@ -3249,10 +3249,39 @@ class MainActivity : Activity() {
             }
             if (target == null) return list.toString()
             val ch = if (choice == "remote") "remote" else if (choice == "local") "local" else ""
+            val t = target.optString("type", "")
+            val remote = target.opt("remote")
+            var oldBookmarkEntry: JSONObject? = null
+            var oldBookmarkOrder: JSONArray? = null
+            var oldHistoryEntry: JSONObject? = null
+            var oldSettings: JSONObject? = null
+            if (ch == "remote") {
+                if (t == "bookmark") {
+                    val bms0 = readBookmarks()
+                    val url0 = target.optString("key", "")
+                    for (i0 in 0 until bms0.length()) {
+                        val b0 = bms0.optJSONObject(i0) ?: continue
+                        if (b0.optString("type", "") == "bookmark" && b0.optString("url", "") == url0) {
+                            oldBookmarkEntry = JSONObject(b0.toString())
+                            break
+                        }
+                    }
+                } else if (t == "history") {
+                    val hist0 = readHistory()
+                    val key0 = target.optString("key", "")
+                    for (i0 in 0 until hist0.length()) {
+                        val h0 = hist0.optJSONObject(i0) ?: continue
+                        val hk = h0.optString("url", "") + "|" + h0.optLong("visitedAt", 0)
+                        if (hk == key0) { oldHistoryEntry = JSONObject(h0.toString()); break }
+                    }
+                } else if (t == "settings") {
+                    oldSettings = JSONObject(readSettings().toString())
+                } else if (t == "bookmark-order") {
+                    oldBookmarkOrder = JSONArray(readBookmarks().toString())
+                }
+            }
             target.put("resolved", if (ch.isEmpty()) JSONObject.NULL else ch)
             if (ch == "remote") {
-                val t = target.optString("type", "")
-                val remote = target.opt("remote")
                 if (t == "bookmark" && remote is JSONObject) {
                     val bms = readBookmarks()
                     val url = target.optString("key", "")
@@ -3288,8 +3317,84 @@ class MainActivity : Activity() {
             }
             if (ch == "remote") { try { markSyncDirty() } catch (e: Exception) {} }
             writeConflicts(list)
-            if (target.optString("resolved", "") == "local" || target.optString("resolved", "") == "remote") {
-                try { markSyncDirty() } catch (e: Exception) {}
+            val chFinal = target.optString("resolved", "")
+            if (chFinal == "local" || chFinal == "remote") {
+                val conflictIdCopy = conflictId
+                val itemIdCopy = itemId
+                val chCopy = chFinal
+                val tCopy = t
+                val oldBmEntryCopy = oldBookmarkEntry
+                val oldBmOrderCopy = oldBookmarkOrder
+                val oldHistEntryCopy = oldHistoryEntry
+                val oldSettCopy = oldSettings
+                Thread {
+                    try {
+                        val devList = readDevices()
+                        var anyTried = false
+                        var anySuccess = false
+                        val payload = collectSyncPayload()
+                        for (i in 0 until devList.length()) {
+                            val dev = devList.optJSONObject(i) ?: continue
+                            val host = dev.optString("host", "")
+                            val port = dev.optInt("port", 0)
+                            val token = dev.optString("token", "")
+                            if (host.isEmpty() || port <= 0 || token.isEmpty()) continue
+                            anyTried = true
+                            val r = lanHttpRequest(host, port, "POST", "/data", payload, token, 15000)
+                            val json = r.optJSONObject("json")
+                            if (r.optBoolean("ok", false) && json != null && json.optBoolean("ok", false)) {
+                                anySuccess = true
+                            }
+                        }
+                        if (!anyTried || anySuccess) return@Thread
+                        val list2 = readConflicts()
+                        var entry2: JSONObject? = null
+                        for (i in 0 until list2.length()) {
+                            val o = list2.optJSONObject(i) ?: continue
+                            if (o.optString("id", "") == conflictIdCopy) { entry2 = o; break }
+                        }
+                        if (entry2 != null) {
+                            val items2 = entry2.optJSONArray("items") ?: JSONArray()
+                            for (i in 0 until items2.length()) {
+                                val o = items2.optJSONObject(i) ?: continue
+                                if (o.optString("id", "") == itemIdCopy) {
+                                    o.put("resolved", JSONObject.NULL)
+                                    break
+                                }
+                            }
+                        }
+                        if (chCopy == "remote") {
+                            if (tCopy == "bookmark" && oldBmEntryCopy != null) {
+                                val bms = readBookmarks()
+                                val urlOld = oldBmEntryCopy.optString("url", "")
+                                for (i in 0 until bms.length()) {
+                                    val b = bms.optJSONObject(i) ?: continue
+                                    if (b.optString("type", "") == "bookmark" && b.optString("url", "") == urlOld) {
+                                        bms.put(i, oldBmEntryCopy)
+                                        break
+                                    }
+                                }
+                                writeBookmarks(bms)
+                            } else if (tCopy == "history" && oldHistEntryCopy != null) {
+                                val hist = readHistory()
+                                val hk0 = oldHistEntryCopy.optString("url", "") + "|" + oldHistEntryCopy.optLong("visitedAt", 0)
+                                for (i in 0 until hist.length()) {
+                                    val h = hist.optJSONObject(i) ?: continue
+                                    val hk = h.optString("url", "") + "|" + h.optLong("visitedAt", 0)
+                                    if (hk == hk0) { hist.put(i, oldHistEntryCopy); break }
+                                }
+                                writeHistory(hist)
+                            } else if (tCopy == "settings" && oldSettCopy != null) {
+                                writeSettings(oldSettCopy)
+                                applySavedTtsRate()
+                            } else if (tCopy == "bookmark-order" && oldBmOrderCopy != null) {
+                                writeBookmarks(oldBmOrderCopy)
+                            }
+                        }
+                        writeConflicts(list2)
+                        evalUi("window.__androidConflictsChanged && window.__androidConflictsChanged();")
+                    } catch (e: Exception) {}
+                }.start()
             }
             return list.toString()
         }
