@@ -1014,56 +1014,54 @@ function performWebdavUploadSync() {
 }
 
 const conflictsPath = path.join(userDataDir, 'conflicts.json');
-const syncMetaPath = path.join(userDataDir, 'sync_meta.json');
-function readSyncMeta() {
-  const m = readJsonSafe(syncMetaPath, null);
-  if (!m || !Array.isArray(m.resolvedKeys)) return { resolvedKeys: [] };
-  return m;
-}
-function writeSyncMeta(m) { return writeJsonSafe(syncMetaPath, m); }
-function addResolvedKey(type, key) {
-  if (!type || !key) return;
-  const m = readSyncMeta();
-  const tag = type + '::' + key;
-  if (!m.resolvedKeys.some(x => x.tag === tag)) {
-    m.resolvedKeys.push({ tag: tag, type: type, key: key, resolvedAt: Date.now() });
-    if (m.resolvedKeys.length > 100) m.resolvedKeys.shift();
-    writeSyncMeta(m);
-  }
-}
-function getResolvedKeySet() {
-  const m = readSyncMeta();
-  const s = new Set();
-  for (const x of m.resolvedKeys) if (x.tag) s.add(x.tag);
-  return s;
-}
+
 function getResolvedKeyTags() {
-  const m = readSyncMeta();
-  const cutoff = Date.now() - 10 * 60 * 1000;
-  return m.resolvedKeys
-    .filter(x => x.tag && (x.resolvedAt || 0) > cutoff)
-    .map(x => x.tag);
+  const single = readConflicts();
+  if (!single || !Array.isArray(single.items)) return [];
+  const out = [];
+  for (const it of single.items) {
+    if (it && (it.resolved === 'local' || it.resolved === 'remote') && it.type && it.key) {
+      out.push(it.type + '::' + it.key);
+    }
+  }
+  return out;
 }
 
 function readConflicts() {
-  const arr = readJsonSafe(conflictsPath, null);
-  return Array.isArray(arr) ? arr : [];
+  const data = readJsonSafe(conflictsPath, null);
+  if (data && typeof data === 'object' && !Array.isArray(data) && Array.isArray(data.items) && data.id) {
+    return data;
+  }
+  if (Array.isArray(data) && data.length > 0) {
+    const first = data[0];
+    if (first && typeof first === 'object' && Array.isArray(first.items)) return first;
+  }
+  return null;
 }
-function writeConflicts(arr) { return writeJsonSafe(conflictsPath, arr); }
+function writeConflicts(single) {
+  if (!single) {
+    try { fs.unlinkSync(conflictsPath); } catch (e) {}
+    return true;
+  }
+  return writeJsonSafe(conflictsPath, single);
+}
+function getConflictsForIpc() {
+  const single = readConflicts();
+  return single ? [single] : [];
+}
 
 function pruneResolvedConflicts() {
-  const list = readConflicts();
-  const result = [];
-  for (const entry of list) {
-    const items = Array.isArray(entry.items) ? entry.items : [];
-    const remaining = items.filter(it => !it.resolved);
-    if (remaining.length > 0) {
-      entry.items = remaining;
-      result.push(entry);
-    }
+  const single = readConflicts();
+  if (!single) return [];
+  const items = Array.isArray(single.items) ? single.items : [];
+  const remaining = items.filter(it => !it.resolved);
+  if (remaining.length === 0) {
+    writeConflicts(null);
+    return [];
   }
-  writeConflicts(result);
-  return result;
+  single.items = remaining;
+  writeConflicts(single);
+  return [single];
 }
 
 function compareBookmark(local, remote) {
@@ -1264,7 +1262,8 @@ function mergeSettings(local, remote) {
 
 function autoCleanResolvedConflicts() {
   try {
-    const existing = readConflicts();
+    const single = readConflicts();
+    const existing = single ? [single] : [];
     if (!existing.length) return;
     const curBm = readBookmarks();
     const curHist = loadHistory();
@@ -1312,7 +1311,7 @@ function autoCleanResolvedConflicts() {
       }
       if (remaining.length > 0) { entry.items = remaining; newList.push(entry); }
     }
-    writeConflicts(newList);
+    writeConflicts(newList.length > 0 ? newList[0] : null);
   } catch (e) {}
 }
 
@@ -1359,9 +1358,8 @@ function applySyncPayload(payload, mode, source) {
     try { markSyncDirty(); } catch (e) {}
   }
   if (allConflicts.length > 0) {
-    const existing = readConflicts();
     const entry = {
-      id: 'c_' + Date.now() + '_' + Math.random().toString(36).substring(2, 8),
+      id: Date.now(),
       source: source || 'unknown',
       createdAt: Date.now(),
       items: allConflicts.map(c => ({
@@ -1374,9 +1372,7 @@ function applySyncPayload(payload, mode, source) {
         resolved: null
       }))
     };
-    existing.unshift(entry);
-    while (existing.length > 10) existing.pop();
-    writeConflicts(existing);
+    writeConflicts(entry);
   }
   return { ok: true, mode: 'merge', stats: {
     bookmarks: bm.merged.length,
@@ -2071,8 +2067,8 @@ ipcMain.handle('sync:apply-import', (e, payload, mode, source) => {
     return { ok: false, error: e.message || String(e) };
   }
 });
-ipcMain.handle('sync:get-conflicts', () => readConflicts());
-ipcMain.handle('sync:clear-conflicts', () => { writeConflicts([]); return []; });
+ipcMain.handle('sync:get-conflicts', () => getConflictsForIpc());
+ipcMain.handle('sync:clear-conflicts', () => { writeConflicts(null); return []; });
 ipcMain.handle('sync:prune-resolved', () => pruneResolvedConflicts());
 
 // ── IPC：WebDAV ──
@@ -2107,11 +2103,11 @@ ipcMain.handle('lan:list-devices', () => lanListDevices());
 ipcMain.handle('lan:remove-device', (e, deviceId) => lanRemoveDevice(deviceId));
 ipcMain.handle('lan:update-device-autosync', (e, deviceId, autoSync) => lanUpdateDeviceAutoSync(deviceId, autoSync));
 ipcMain.handle('sync:resolve-conflict-item', (e, conflictId, itemId, choice) => {
-  const list = readConflicts();
-  const entry = list.find(c => c.id === conflictId);
-  if (!entry) return list;
-  const item = (entry.items || []).find(it => it.id === itemId);
-  if (!item) return list;
+  const single = readConflicts();
+  if (!single) return [];
+  const items = Array.isArray(single.items) ? single.items : [];
+  const item = items.find(it => it.id === itemId);
+  if (!item) return [single];
   item.resolved = choice === 'local' ? 'local' : (choice === 'remote' ? 'remote' : null);
   if (choice === 'remote' && item.type === 'bookmark') {
     const bms = readBookmarks();
@@ -2137,12 +2133,11 @@ ipcMain.handle('sync:resolve-conflict-item', (e, conflictId, itemId, choice) => 
       writeBookmarks(newBms);
     } catch (e) {}
   }
-  writeConflicts(list);
+  writeConflicts(single);
   if (item.resolved === 'local' || item.resolved === 'remote') {
-    try { addResolvedKey(item.type, item.key); } catch (e) {}
     try { markSyncDirty(); } catch (e) {}
   }
-  return list;
+  return [single];
 });
 ipcMain.handle('sync:export-file', async () => {
   try {
