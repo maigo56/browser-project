@@ -1187,7 +1187,12 @@ function mergeBookmarks(localList, remoteList, resolvedSet) {
     if (!localIds.has(rf.id)) result.push(rf);
   }
   try {
-    if (detectOrderConflict(localList, remoteList)) {
+    if (resolvedSet.has('bookmark-order::__bookmark_order__')) {
+      try {
+        const reordered = applyBookmarkOrder(result, extractBookmarkOrder(remoteList));
+        result.splice(0, result.length, ...reordered);
+      } catch (e) {}
+    } else if (detectOrderConflict(localList, remoteList)) {
       conflicts.push({
         type: 'bookmark-order',
         key: '__bookmark_order__',
