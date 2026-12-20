@@ -1378,14 +1378,84 @@ class MainActivity : Activity() {
         return null
     }
 
-    private fun lanPullDataSync(deviceId: String): JSONObject {
+    private fun lanRequestDeviceSync(deviceId: String, method: String, path: String, body: JSONObject?, timeoutMs: Int): JSONObject {
         val result = JSONObject()
         val dev = findDevice(deviceId)
-        if (dev == null) { result.put("ok", false); result.put("error", "设备未配对"); return result }
-        val host = dev.optString("host", "")
-        val port = dev.optInt("port", 0)
+        if (dev == null) { result.put("ok", false); result.put("status", 0); result.put("error", "设备未配对"); return result }
+        val targets = mutableListOf<Pair<String, Int>>()
+        val host0 = dev.optString("host", "")
+        val port0 = dev.optInt("port", 0)
+        if (host0.isNotEmpty() && port0 > 0) targets.add(Pair(host0, port0))
+        val altHosts = dev.optJSONArray("altHosts")
+        if (altHosts != null) {
+            for (i in 0 until altHosts.length()) {
+                val alt = altHosts.optJSONObject(i) ?: continue
+                val h = alt.optString("host", "")
+                val p = alt.optInt("port", 0)
+                if (h.isNotEmpty() && p > 0) targets.add(Pair(h, p))
+            }
+        }
+        if (targets.isEmpty()) { result.put("ok", false); result.put("status", 0); result.put("error", "设备无地址"); return result }
         val token = dev.optString("token", "")
-        val r = lanHttpRequest(host, port, "GET", "/data", null, token, 8000)
+        var lastErr = ""
+        for ((h, p) in targets) {
+            val r = lanHttpRequest(h, p, method, path, body, token, timeoutMs)
+            val st = r.optInt("status", 0)
+            if (st != 0) return r
+            lastErr = r.optString("error", "网络错误")
+        }
+        result.put("ok", false)
+        result.put("status", 0)
+        result.put("error", if (lastErr.isNotEmpty()) lastErr else "所有地址都无法连接")
+        return result
+    }
+
+    private fun lanUpdateDeviceSync(deviceId: String, patchJson: String?): JSONArray {
+        val list = readDevices()
+        val patch = try { if (patchJson.isNullOrBlank()) JSONObject() else JSONObject(patchJson) } catch (e: Exception) { JSONObject() }
+        for (i in 0 until list.length()) {
+            val d = list.optJSONObject(i) ?: continue
+            if (d.optString("id", "") != deviceId) continue
+            if (patch.has("name")) {
+                val n = patch.optString("name", "").trim()
+                if (n.isNotEmpty()) d.put("name", n)
+            }
+            if (patch.has("host")) {
+                val h = patch.optString("host", "").trim()
+                if (h.isNotEmpty()) d.put("host", h)
+            }
+            if (patch.has("port")) {
+                val p = patch.optInt("port", 0)
+                if (p > 0 && p < 65536) d.put("port", p)
+            }
+            if (patch.has("token")) d.put("token", patch.optString("token", ""))
+            if (patch.has("altHosts")) {
+                val arr = patch.optJSONArray("altHosts")
+                val newAlts = JSONArray()
+                if (arr != null) {
+                    for (j in 0 until arr.length()) {
+                        val alt = arr.optJSONObject(j) ?: continue
+                        val h = alt.optString("host", "").trim()
+                        val p = alt.optInt("port", 0)
+                        if (h.isNotEmpty() && p > 0 && p < 65536) {
+                            val na = JSONObject()
+                            na.put("host", h)
+                            na.put("port", p)
+                            newAlts.put(na)
+                        }
+                    }
+                }
+                d.put("altHosts", newAlts)
+            }
+            break
+        }
+        writeDevices(list)
+        return list
+    }
+
+    private fun lanPullDataSync(deviceId: String): JSONObject {
+        val result = JSONObject()
+        val r = lanRequestDeviceSync(deviceId, "GET", "/data", null, 8000)
         val json = r.optJSONObject("json")
         if (!r.optBoolean("ok", false) || json == null || !json.optBoolean("ok", false)) {
             result.put("ok", false)
@@ -1399,13 +1469,8 @@ class MainActivity : Activity() {
 
     private fun lanPushDataSync(deviceId: String): JSONObject {
         val result = JSONObject()
-        val dev = findDevice(deviceId)
-        if (dev == null) { result.put("ok", false); result.put("error", "设备未配对"); return result }
-        val host = dev.optString("host", "")
-        val port = dev.optInt("port", 0)
-        val token = dev.optString("token", "")
         val payload = collectSyncPayload()
-        val r = lanHttpRequest(host, port, "POST", "/data", payload, token, 15000)
+        val r = lanRequestDeviceSync(deviceId, "POST", "/data", payload, 15000)
         val json = r.optJSONObject("json")
         if (!r.optBoolean("ok", false) || json == null || !json.optBoolean("ok", false)) {
             result.put("ok", false)
@@ -1419,12 +1484,7 @@ class MainActivity : Activity() {
 
     private fun lanGetTabsSync(deviceId: String): JSONObject {
         val result = JSONObject()
-        val dev = findDevice(deviceId)
-        if (dev == null) { result.put("ok", false); result.put("error", "设备未配对"); return result }
-        val host = dev.optString("host", "")
-        val port = dev.optInt("port", 0)
-        val token = dev.optString("token", "")
-        val r = lanHttpRequest(host, port, "GET", "/tabs", null, token, 5000)
+        val r = lanRequestDeviceSync(deviceId, "GET", "/tabs", null, 5000)
         val json = r.optJSONObject("json")
         if (!r.optBoolean("ok", false) || json == null || !json.optBoolean("ok", false)) {
             result.put("ok", false)
@@ -1438,12 +1498,6 @@ class MainActivity : Activity() {
 
     private fun lanPushConflictListSync(deviceId: String): JSONObject {
         val result = JSONObject()
-        val dev = findDevice(deviceId)
-        if (dev == null) {
-            result.put("ok", false)
-            result.put("error", "设备未配对")
-            return result
-        }
         val existing = readConflicts()
         if (existing.length() == 0) {
             result.put("ok", true)
@@ -1456,10 +1510,7 @@ class MainActivity : Activity() {
             result.put("skipped", true)
             return result
         }
-        val host = dev.optString("host", "")
-        val port = dev.optInt("port", 0)
-        val token = dev.optString("token", "")
-        val r = lanHttpRequest(host, port, "POST", "/conflict-list", single, token, 5000)
+        val r = lanRequestDeviceSync(deviceId, "POST", "/conflict-list", single, 5000)
         val json = r.optJSONObject("json")
         if (!r.optBoolean("ok", false) || json == null || !json.optBoolean("ok", false)) {
             result.put("ok", false)
@@ -1472,13 +1523,8 @@ class MainActivity : Activity() {
 
     private fun lanCloseTabSync(deviceId: String, tabId: Int): JSONObject {
         val result = JSONObject()
-        val dev = findDevice(deviceId)
-        if (dev == null) { result.put("ok", false); result.put("error", "设备未配对"); return result }
-        val host = dev.optString("host", "")
-        val port = dev.optInt("port", 0)
-        val token = dev.optString("token", "")
         val body = JSONObject().put("tabId", tabId)
-        val r = lanHttpRequest(host, port, "POST", "/tabs/close", body, token, 5000)
+        val r = lanRequestDeviceSync(deviceId, "POST", "/tabs/close", body, 5000)
         val json = r.optJSONObject("json")
         if (!r.optBoolean("ok", false) || json == null || !json.optBoolean("ok", false)) {
             result.put("ok", false)
@@ -3169,6 +3215,12 @@ class MainActivity : Activity() {
 
         @JavascriptInterface
         fun lanListDevices(): String = readDevices().toString()
+
+        @JavascriptInterface
+        fun lanUpdateDevice(deviceId: String?, patchJson: String?): String {
+            if (deviceId.isNullOrBlank()) return readDevices().toString()
+            return lanUpdateDeviceSync(deviceId, patchJson).toString()
+        }
 
         @JavascriptInterface
         fun lanPing(host: String?, port: Int): String {
