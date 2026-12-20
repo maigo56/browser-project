@@ -145,16 +145,24 @@
   #bm-batch-move-dropdown.hidden { display: none; }
 
   /* 局域网设备 */
-  .lan-device { display: flex; align-items: center; padding: 8px 10px; gap: 8px; border-bottom: 1px solid #f5f5f5; font-size: 12px; }
-  .lan-device:last-child { border-bottom: none; }
+  .lan-device { display: flex; flex-direction: column; padding: 8px 10px; gap: 6px; border: 1px solid #e0e3e7; border-radius: 6px; margin-bottom: 6px; font-size: 12px; background: #fff; }
+  .lan-device:last-child { margin-bottom: 0; }
+  .lan-device-row1 { display: flex; align-items: center; gap: 6px; min-width: 0; }
   .lan-device .lan-device-main { flex: 1; min-width: 0; }
   .lan-device .lan-device-name { font-size: 13px; color: #222; font-weight: 500; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .lan-device .lan-device-meta { font-size: 11px; color: #999; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-  .lan-device .lan-device-actions { display: flex; gap: 4px; flex-shrink: 0; }
-  .lan-device .lan-device-actions button { padding: 3px 8px; font-size: 11px; border-radius: 4px; border: 1px solid #d5d8dc; background: #fff; color: #333; cursor: pointer; white-space: nowrap; }
+  .lan-device .lan-device-actions { display: flex; gap: 4px; justify-content: flex-end; flex-wrap: wrap; }
+  .lan-device .lan-device-actions button { padding: 3px 10px; font-size: 11px; border-radius: 4px; border: 1px solid #d5d8dc; background: #fff; color: #333; cursor: pointer; white-space: nowrap; }
   .lan-device .lan-device-actions button:hover { background: #e9ebee; }
+  .lan-device .lan-device-actions button.primary { background: #4a90e2; color: #fff; border-color: #4a90e2; }
+  .lan-device .lan-device-actions button.primary:hover { background: #3a7ecb; }
   .lan-device .lan-device-actions button.danger { color: #d33; border-color: #f0b0b0; }
   .lan-device .lan-device-actions button.danger:hover { background: #fde8e8; }
+  .lan-device-status { font-size: 10px; padding: 2px 6px; border-radius: 8px; flex-shrink: 0; white-space: nowrap; }
+  .lan-device-status.idle { display: none; }
+  .lan-device-status.pushing { background: #e8f1fb; color: #2b5d8a; }
+  .lan-device-status.ok { background: #e8f5e9; color: #2e7d32; }
+  .lan-device-status.error { background: #fde8e8; color: #c62828; }
   .lan-empty { padding: 20px 16px; text-align: center; color: #999; font-size: 12px; }
   #lan-status-line { font-size: 12px; color: #333; line-height: 1.8; padding: 6px 8px; background: #f0f5f9; border-radius: 4px; margin-bottom: 8px; word-break: break-all; }
   #lan-status-line strong { color: #4a90e2; }
