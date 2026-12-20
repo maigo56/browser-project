@@ -1905,11 +1905,11 @@
           if (it.resolved === 'local') btnLocal.classList.add('chosen');
           btnLocal.addEventListener('click', () => {
             if (it.resolved === 'local') return;
-            console.log('[conflict] click local:', entry.id, it.id);
+            console.log('[conflict] click local:', entry.id, it.id, 'prevState=' + it.resolved);
             shell.resolveConflictItem(entry.id, it.id, 'local').then((r) => {
               console.log('[conflict] local result len:', r ? r.length : 'null');
-              renderConflicts();
-              updateSyncConflictsCount();
+              try { renderConflicts(); } catch (e) { console.error('[conflict] renderConflicts error:', e); }
+              try { updateSyncConflictsCount(); } catch (e) {}
             }).catch((e) => { console.error('[conflict] local error:', e); });
           });
           const btnRemote = document.createElement('button');
@@ -1917,13 +1917,13 @@
           if (it.resolved === 'remote') btnRemote.classList.add('chosen');
           btnRemote.addEventListener('click', () => {
             if (it.resolved === 'remote') return;
-            console.log('[conflict] click remote:', entry.id, it.id);
+            console.log('[conflict] click remote:', entry.id, it.id, 'prevState=' + it.resolved);
             shell.resolveConflictItem(entry.id, it.id, 'remote').then((r) => {
               console.log('[conflict] remote result len:', r ? r.length : 'null');
-              renderConflicts();
-              updateSyncConflictsCount();
-              renderBookmarks();
-              updateBookmarkButtonState();
+              try { renderConflicts(); } catch (e) { console.error('[conflict] renderConflicts error:', e); }
+              try { updateSyncConflictsCount(); } catch (e) {}
+              try { renderBookmarks(); } catch (e) { console.error('[conflict] renderBookmarks error:', e); }
+              try { updateBookmarkButtonState(); } catch (e) { console.error('[conflict] updateBookmarkButtonState error:', e); }
             }).catch((e) => { console.error('[conflict] remote error:', e); });
           });
           actions.appendChild(btnLocal);
