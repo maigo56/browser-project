@@ -838,9 +838,25 @@
     if (name === 'lan-tabs') startLanTabsPanel();
   }
 
+  async function commitConflictsOnClose() {
+    if (typeof shell.commitConflicts !== 'function') return;
+    try {
+      const r = await shell.commitConflicts();
+      if (r && r.ok) {
+        if (r.pruned) toast('冲突已同步', 2000);
+      } else {
+        toast('推送失败，已回滚（对方设备可能未连接）', 3500);
+      }
+    } catch (e) {}
+    if (typeof updateSyncConflictsCount === 'function') updateSyncConflictsCount();
+  }
+
   async function closePanel() {
     if (panelOpen === null) return;
     const closingName = panelOpen;
+    if (closingName === 'conflicts') {
+      await commitConflictsOnClose();
+    }
     if (panelReturnTo) {
       if (panelReturnToStack.length > 0) {
         const top = panelReturnToStack.pop();
@@ -881,9 +897,6 @@
       }
       if (prev === 'bookmark-edit') renderBookmarkEdit(_ov);
       syncUiHeight();
-      if (closingName === 'conflicts' && typeof shell.pruneResolvedConflicts === 'function') {
-        try { await shell.pruneResolvedConflicts(); } catch (e) {}
-      }
       return;
     }
     panelOpen = null;
@@ -908,9 +921,6 @@
     if (lanTabsPanel) lanTabsPanel.classList.add('hidden');
     if (closingName === 'lan-tabs') stopLanTabsPanel();
     promptCallback = null;
-    if (closingName === 'conflicts' && typeof shell.pruneResolvedConflicts === 'function') {
-      try { await shell.pruneResolvedConflicts(); } catch (e) {}
-    }
     syncUiHeight();
   }
 
