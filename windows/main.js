@@ -1007,42 +1007,30 @@ async function lanConnect(host, port, token) {
 }
 
 async function lanPullData(deviceId) {
-  const list = readDevices();
-  const dev = list.find(d => d.id === deviceId);
-  if (!dev) return { ok: false, error: '设备未配对' };
-  const r = await lanHttpRequest(dev.host, dev.port, 'GET', '/data', null, dev.token, 8000);
+  const r = await lanRequestDevice(deviceId, 'GET', '/data', null, 8000);
   if (!r.ok || !r.json || !r.json.ok) return { ok: false, error: (r.json && r.json.error) || (r.error || ('HTTP ' + r.status)) };
   return { ok: true, payload: r.json.payload };
 }
 
 async function lanPushData(deviceId) {
-  const list = readDevices();
-  const dev = list.find(d => d.id === deviceId);
-  if (!dev) return { ok: false, error: '设备未配对' };
   const payload = collectSyncPayload();
-  const r = await lanHttpRequest(dev.host, dev.port, 'POST', '/data', payload, dev.token, 15000);
+  const r = await lanRequestDevice(deviceId, 'POST', '/data', payload, 15000);
   if (!r.ok || !r.json || !r.json.ok) return { ok: false, error: (r.json && r.json.error) || (r.error || ('HTTP ' + r.status)) };
   return { ok: true, result: r.json.result };
 }
 
 async function lanGetTabs(deviceId) {
-  const list = readDevices();
-  const dev = list.find(d => d.id === deviceId);
-  if (!dev) return { ok: false, error: '设备未配对' };
-  const r = await lanHttpRequest(dev.host, dev.port, 'GET', '/tabs', null, dev.token, 5000);
+  const r = await lanRequestDevice(deviceId, 'GET', '/tabs', null, 5000);
   if (!r.ok || !r.json || !r.json.ok) return { ok: false, error: (r.json && r.json.error) || (r.error || ('HTTP ' + r.status)) };
   return { ok: true, tabs: r.json.tabs || [] };
 }
 
 async function lanPushConflictList(deviceId) {
-  const list = readDevices();
-  const dev = list.find(d => d.id === deviceId);
-  if (!dev) return { ok: false, error: '设备未配对' };
   const single = readConflicts();
   if (!single || !Array.isArray(single.items) || single.items.length === 0) {
     return { ok: true, skipped: true };
   }
-  const r = await lanHttpRequest(dev.host, dev.port, 'POST', '/conflict-list', single, dev.token, 5000);
+  const r = await lanRequestDevice(deviceId, 'POST', '/conflict-list', single, 5000);
   if (!r.ok || !r.json || !r.json.ok) {
     return { ok: false, error: (r.json && r.json.error) || (r.error || ('HTTP ' + r.status)) };
   }
@@ -1050,12 +1038,36 @@ async function lanPushConflictList(deviceId) {
 }
 
 async function lanCloseTab(deviceId, tabId) {
-  const list = readDevices();
-  const dev = list.find(d => d.id === deviceId);
-  if (!dev) return { ok: false, error: '设备未配对' };
-  const r = await lanHttpRequest(dev.host, dev.port, 'POST', '/tabs/close', { tabId: tabId }, dev.token, 5000);
+  const r = await lanRequestDevice(deviceId, 'POST', '/tabs/close', { tabId: tabId }, 5000);
   if (!r.ok || !r.json || !r.json.ok) return { ok: false, error: (r.json && r.json.error) || (r.error || ('HTTP ' + r.status)) };
   return { ok: true };
+}
+
+async function lanRequestDevice(deviceId, method, path2, body, timeoutMs) {
+  const list = readDevices();
+  const dev = list.find(d => d.id === deviceId);
+  if (!dev) return { ok: false, status: 0, error: '设备未配对', json: null };
+  const targets = [];
+  if (dev.host && dev.port) targets.push({ host: dev.host, port: dev.port });
+  if (Array.isArray(dev.altHosts)) {
+    for (const alt of dev.altHosts) {
+      if (alt && alt.host && alt.port) targets.push({ host: alt.host, port: alt.port });
+    }
+  }
+  if (targets.length === 0) return { ok: false, status: 0, error: '设备无地址', json: null };
+  const timeout = timeoutMs || 5000;
+  let lastErr = '';
+  for (let i = 0; i < targets.length; i++) {
+    const t = targets[i];
+    try {
+      const r = await lanHttpRequest(t.host, t.port, method, path2, body, dev.token, timeout);
+      if (r.status !== 0) return r;
+      lastErr = r.error || '网络错误';
+    } catch (e) {
+      lastErr = e.message || String(e);
+    }
+  }
+  return { ok: false, status: 0, error: lastErr || '所有地址都无法连接', json: null };
 }
 
 function lanListDevices() {
@@ -1067,6 +1079,29 @@ function lanRemoveDevice(deviceId) {
   const newList = list.filter(d => d.id !== deviceId);
   writeDevices(newList);
   return newList;
+}
+
+function lanUpdateDevice(deviceId, patch) {
+  const list = readDevices();
+  let changed = false;
+  for (const d of list) {
+    if (d.id === deviceId) {
+      if (patch && typeof patch.name === 'string' && patch.name.trim()) d.name = patch.name.trim();
+      if (patch && typeof patch.host === 'string' && patch.host.trim()) d.host = patch.host.trim();
+      if (patch && patch.port !== undefined) { const p = parseInt(patch.port, 10); if (p > 0 && p < 65536) d.port = p; }
+      if (patch && typeof patch.token === 'string') d.token = patch.token;
+      if (patch && Array.isArray(patch.altHosts)) {
+        d.altHosts = patch.altHosts.filter(a => a && a.host && a.port).map(a => ({
+          host: String(a.host).trim(),
+          port: parseInt(a.port, 10) || 0
+        })).filter(a => a.host && a.port > 0 && a.port < 65536);
+      }
+      changed = true;
+      break;
+    }
+  }
+  if (changed) writeDevices(list);
+  return list;
 }
 
 function lanUpdateDeviceAutoSync(deviceId, autoSync) {
@@ -2227,6 +2262,7 @@ ipcMain.handle('lan:list-devices', () => lanListDevices());
 ipcMain.handle('lan:remove-device', (e, deviceId) => lanRemoveDevice(deviceId));
 ipcMain.handle('lan:update-device-autosync', (e, deviceId, autoSync) => lanUpdateDeviceAutoSync(deviceId, autoSync));
 ipcMain.handle('lan:push-conflict-list', (e, deviceId) => lanPushConflictList(deviceId));
+ipcMain.handle('lan:update-device', (e, deviceId, patch) => lanUpdateDevice(deviceId, patch));
 ipcMain.handle('sync:resolve-conflict-item', async (e, conflictId, itemId, choice) => {
   const single = readConflicts();
   if (!single) return [];
