@@ -42,6 +42,17 @@ class MainActivity : Activity() {
     private var lastTouchY = 0f
     private val topBarHeightDp = 50
     private val bottomDockHeightDp = 56
+
+    private val logBuffer = java.util.concurrent.CopyOnWriteArrayList<String>()
+    private val logTimeFmt = java.text.SimpleDateFormat("HH:mm:ss.SSS", java.util.Locale.US)
+    private fun bLog(msg: String) {
+        try { Log.d("BrowserBridge", msg) } catch (e: Exception) {}
+        try {
+            val t = logTimeFmt.format(java.util.Date())
+            logBuffer.add(t + " " + msg)
+            while (logBuffer.size > 500) logBuffer.removeAt(0)
+        } catch (e: Exception) {}
+    }
     private val ttsBarHeightDp = 36
 
     private class Tab(val id: Int, var title: String, var url: String, val webView: WebView) {
@@ -106,7 +117,7 @@ class MainActivity : Activity() {
         uiWebView.addJavascriptInterface(AndroidBridge(), "AndroidBridge")
         uiWebView.webChromeClient = object : WebChromeClient() {
             override fun onConsoleMessage(msg: ConsoleMessage): Boolean {
-                Log.d("BrowserBridge", "[ui] " + msg.message())
+                bLog("[ui] " + msg.message())
                 return true
             }
         }
@@ -213,7 +224,7 @@ class MainActivity : Activity() {
                 if (!u.isNullOrBlank() && !title.isNullOrBlank()) updateLastHistoryTitle(u, title)
             }
             override fun onConsoleMessage(msg: ConsoleMessage): Boolean {
-                Log.d("BrowserBridge", "[content] " + msg.message())
+                bLog("[content] " + msg.message())
                 return true
             }
         }
@@ -3210,6 +3221,20 @@ class MainActivity : Activity() {
         fun lanRemoveDevice(deviceId: String?): String = lanRemoveDeviceSync(deviceId ?: "").toString()
 
         @JavascriptInterface
+        fun getLogs(): String {
+            val sb = StringBuilder()
+            for (s in logBuffer) {
+                sb.append(s).append("\n")
+            }
+            return sb.toString()
+        }
+
+        @JavascriptInterface
+        fun clearLogs() {
+            logBuffer.clear()
+        }
+
+        @JavascriptInterface
         fun lanPushConflictList(deviceId: String?): String {
             val pending = JSONObject()
             pending.put("ok", true)
@@ -3378,7 +3403,7 @@ class MainActivity : Activity() {
 
         @JavascriptInterface
         fun syncResolveConflictItem(conflictId: String?, itemId: String?, choice: String?): String {
-            Log.d("BrowserBridge", "[resolveConflict] id=" + conflictId + " item=" + itemId + " choice=" + choice)
+            bLog("[resolveConflict] id=" + conflictId + " item=" + itemId + " choice=" + choice)
             val list = readConflicts()
             var entry: JSONObject? = null
             for (i in 0 until list.length()) {
