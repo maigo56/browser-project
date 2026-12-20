@@ -2149,6 +2149,31 @@ class MainActivity : Activity() {
             writeBookmarks(mergedBm)
             writeHistory(mergedHist)
             try { autoCleanResolvedConflicts() } catch (e: Exception) {}
+            try {
+                if (resolvedSet.isNotEmpty()) {
+                    val existingConf = readConflicts()
+                    if (existingConf.length() > 0) {
+                        val single0 = existingConf.optJSONObject(0)
+                        if (single0 != null) {
+                            val items0 = single0.optJSONArray("items") ?: JSONArray()
+                            val remaining0 = JSONArray()
+                            for (i in 0 until items0.length()) {
+                                val it0 = items0.optJSONObject(i) ?: continue
+                                val tag = it0.optString("type", "") + "::" + it0.optString("key", "")
+                                if (!resolvedSet.contains(tag)) remaining0.put(it0)
+                            }
+                            if (remaining0.length() == 0) {
+                                writeConflicts(JSONArray())
+                            } else if (remaining0.length() != items0.length()) {
+                                single0.put("items", remaining0)
+                                val wrapper0 = JSONArray()
+                                wrapper0.put(single0)
+                                writeConflicts(wrapper0)
+                            }
+                        }
+                    }
+                }
+            } catch (e: Exception) {}
             val allConf = bmConf + histConf + settConf
             try {
                 if (mergedBm.length() != localBm.length() || mergedHist.length() != localHist.length()) {
