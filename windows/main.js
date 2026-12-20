@@ -418,6 +418,7 @@ let periodicSyncTimer = null;
 
 function collectSyncPayload() {
   const d = getOrCreateDevice();
+  const s = readSettings();
   return {
     version: 1,
     deviceId: d.deviceId || '',
@@ -426,7 +427,7 @@ function collectSyncPayload() {
     data: {
       bookmarks: readBookmarks(),
       history: loadHistory(),
-      settings: readSettings()
+      settings: { rate: s.rate, blockSize: s.blockSize, scrollRatio: s.scrollRatio }
     },
     resolvedKeys: getResolvedKeyTags()
   };
@@ -1314,7 +1315,7 @@ function mergeHistory(localList, remoteList, resolvedSet) {
 
 function mergeSettings(local, remote) {
   const diffs = [];
-  const keys = ['voiceName', 'rate', 'blockSize', 'scrollRatio'];
+  const keys = ['rate', 'blockSize', 'scrollRatio'];
   for (const k of keys) {
     if (String(local[k] ?? '') !== String(remote[k] ?? '')) diffs.push(k);
   }
@@ -1359,7 +1360,7 @@ function autoCleanResolvedConflicts() {
           const cur = curHist.find(h => ((h.url || '') + '|' + (h.visitedAt || 0)) === item.key);
           if (cur && (cur.title || '') === (item.remote.title || '')) consistent = true;
         } else if (item.type === 'settings' && item.remote) {
-          const keys = ['voiceName', 'rate', 'blockSize', 'scrollRatio'];
+          const keys = ['rate', 'blockSize', 'scrollRatio'];
           let all = true;
           for (const k of keys) if (String(curSett[k] ?? '') !== String(item.remote[k] ?? '')) { all = false; break; }
           if (all) consistent = true;
@@ -1402,7 +1403,9 @@ function applySyncPayload(payload, mode, source) {
     writeBookmarks(incomingBookmarks);
     historyCache = incomingHistory.slice();
     scheduleHistoryWrite();
-    writeSettings(incomingSettings);
+    const curSett = readSettings();
+    const mergedSett = Object.assign({}, curSett, incomingSettings, { voiceName: curSett.voiceName || '' });
+    writeSettings(mergedSett);
     loadTtsOptions();
     return { ok: true, mode: 'overwrite', stats: {
       bookmarks: incomingBookmarks.length,
@@ -2210,7 +2213,9 @@ ipcMain.handle('sync:resolve-conflict-item', async (e, conflictId, itemId, choic
     }
     scheduleHistoryWrite();
   } else if (choice === 'remote' && item.type === 'settings') {
-    writeSettings(item.remote);
+    const curSett2 = readSettings();
+    const mergedSett2 = Object.assign({}, item.remote, { voiceName: curSett2.voiceName || '' });
+    writeSettings(mergedSett2);
     loadTtsOptions();
   } else if (choice === 'remote' && item.type === 'bookmark-order') {
     try {

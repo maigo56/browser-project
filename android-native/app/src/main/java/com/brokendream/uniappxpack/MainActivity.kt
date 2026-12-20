@@ -1633,7 +1633,12 @@ class MainActivity : Activity() {
         val data = JSONObject()
         data.put("bookmarks", readBookmarks())
         data.put("history", readHistory())
-        data.put("settings", readSettings())
+        val sFull = readSettings()
+        val sForSync = JSONObject()
+        if (sFull.has("rate")) sForSync.put("rate", sFull.opt("rate"))
+        if (sFull.has("blockSize")) sForSync.put("blockSize", sFull.opt("blockSize"))
+        if (sFull.has("scrollRatio")) sForSync.put("scrollRatio", sFull.opt("scrollRatio"))
+        data.put("settings", sForSync)
         obj.put("data", data)
         obj.put("resolvedKeys", getResolvedKeyTags())
         return obj
@@ -1883,7 +1888,7 @@ class MainActivity : Activity() {
     private fun mergeSettings(local: JSONObject, remote: JSONObject): Pair<JSONObject, MutableList<JSONObject>> {
         val conflicts = mutableListOf<JSONObject>()
         val diffs = mutableListOf<String>()
-        val keys = listOf("voiceName", "rate", "blockSize", "scrollRatio")
+        val keys = listOf("rate", "blockSize", "scrollRatio")
         for (k in keys) {
             if (local.optString(k, "") != remote.optString(k, "")) diffs.add(k)
         }
@@ -2056,7 +2061,7 @@ class MainActivity : Activity() {
                             if (ck == key && cur.optString("title", "") == remote.optString("title", "")) { consistent = true; break }
                         }
                     } else if (type == "settings" && remote != null) {
-                        val keys = listOf("voiceName", "rate", "blockSize", "scrollRatio")
+                        val keys = listOf("rate", "blockSize", "scrollRatio")
                         var all = true
                         for (k in keys) if (curSett.optString(k, "") != remote.optString(k, "")) { all = false; break }
                         if (all) consistent = true
@@ -2098,7 +2103,14 @@ class MainActivity : Activity() {
             if (mode == "overwrite") {
                 writeBookmarks(incBm)
                 writeHistory(incHist)
-                writeSettings(incSett)
+                val curSett = readSettings()
+                val mergedSett = JSONObject()
+                val it1 = curSett.keys()
+                while (it1.hasNext()) { val k = it1.next(); mergedSett.put(k, curSett.opt(k)) }
+                val it2 = incSett.keys()
+                while (it2.hasNext()) { val k = it2.next(); mergedSett.put(k, incSett.opt(k)) }
+                mergedSett.put("voiceName", curSett.optString("voiceName", ""))
+                writeSettings(mergedSett)
                 applySavedTtsRate()
                 result.put("ok", true)
                 result.put("mode", "overwrite")
@@ -3366,6 +3378,7 @@ class MainActivity : Activity() {
 
         @JavascriptInterface
         fun syncResolveConflictItem(conflictId: String?, itemId: String?, choice: String?): String {
+            Log.d("BrowserBridge", "[resolveConflict] id=" + conflictId + " item=" + itemId + " choice=" + choice)
             val list = readConflicts()
             var entry: JSONObject? = null
             for (i in 0 until list.length()) {
@@ -3432,7 +3445,12 @@ class MainActivity : Activity() {
                     }
                     writeHistory(hist)
                 } else if (t == "settings" && remote is JSONObject) {
-                    writeSettings(remote)
+                    val curSett2 = readSettings()
+                    val mergedSett2 = JSONObject()
+                    val it1 = remote.keys()
+                    while (it1.hasNext()) { val k = it1.next(); mergedSett2.put(k, remote.opt(k)) }
+                    mergedSett2.put("voiceName", curSett2.optString("voiceName", ""))
+                    writeSettings(mergedSett2)
                     applySavedTtsRate()
                 } else if (t == "bookmark-order" && remote is JSONObject) {
                     try {
