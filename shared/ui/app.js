@@ -1378,6 +1378,13 @@
 
   // ── 局域网同步 ──
   let lanTabsPollTimer = null;
+  const lanDeviceStatus = {};
+  let lastLanDevices = [];
+
+  function setLanDeviceStatus(deviceId, state, message) {
+    lanDeviceStatus[deviceId] = { state: state || 'idle', message: message || '', at: Date.now() };
+    if (lastLanDevices.length > 0) renderLanDevices(lastLanDevices);
+  }
 
   function setLanControlsEnabled(enabled) {
     const els = [lanPortInput, lanCopyTokenBtn, lanConnectHost, lanConnectPort, lanConnectToken, lanConnectBtn];
@@ -1409,23 +1416,25 @@
 
   function renderLanDevices(devices) {
     if (!lanDevicesList) return;
+    lastLanDevices = devices || [];
     lanDevicesList.innerHTML = '';
-    if (!devices || !devices.length) {
+    if (!lastLanDevices.length) {
       const empty = document.createElement('div');
       empty.className = 'lan-empty';
       empty.textContent = '还没有已配对的设备';
       lanDevicesList.appendChild(empty);
       return;
     }
-    devices.forEach(dev => {
+    lastLanDevices.forEach(dev => {
       const item = document.createElement('div');
       item.className = 'lan-device';
+      const row1 = document.createElement('div');
+      row1.className = 'lan-device-row1';
       const cb = document.createElement('input');
       cb.type = 'checkbox';
       cb.title = '自动同步到该设备';
       cb.checked = dev.autoSync !== false;
       cb.style.flexShrink = '0';
-      cb.style.marginRight = '4px';
       cb.addEventListener('change', async () => {
         if (typeof shell.lanUpdateDeviceAutoSync !== 'function') return;
         await shell.lanUpdateDeviceAutoSync(dev.id, cb.checked).catch(() => {});
@@ -1441,6 +1450,16 @@
       meta.textContent = (dev.host || '') + ':' + (dev.port || '') + ' · 已配对';
       main.appendChild(name);
       main.appendChild(meta);
+      const st = lanDeviceStatus[dev.id] || { state: 'idle' };
+      const statusBadge = document.createElement('span');
+      statusBadge.className = 'lan-device-status ' + (st.state || 'idle');
+      if (st.state === 'pushing') statusBadge.textContent = '推送中...';
+      else if (st.state === 'ok') statusBadge.textContent = '已同步';
+      else if (st.state === 'error') statusBadge.textContent = '失败';
+      if (st.message) statusBadge.title = st.message;
+      row1.appendChild(cb);
+      row1.appendChild(main);
+      row1.appendChild(statusBadge);
       const actions = document.createElement('div');
       actions.className = 'lan-device-actions';
       const pullBtn = document.createElement('button');
@@ -1456,15 +1475,21 @@
         pendingImportSource = 'lan';
         openPanel('import-mode', 'sync');
       });
-      const pushBtn = document.createElement('button');
-      pushBtn.textContent = '推送';
-      pushBtn.title = '推送本机数据给对方';
-      pushBtn.addEventListener('click', async () => {
+      const syncBtn = document.createElement('button');
+      syncBtn.textContent = '同步';
+      syncBtn.className = 'primary';
+      syncBtn.title = '手动推送一次';
+      syncBtn.addEventListener('click', async () => {
         if (typeof shell.lanPushData !== 'function') return;
-        toast('正在推送数据到 ' + (dev.name || '') + '...', 2000);
+        setLanDeviceStatus(dev.id, 'pushing');
         const r = await shell.lanPushData(dev.id).catch(() => ({ ok: false, error: '未知错误' }));
-        if (r && r.ok) toast('已推送到 ' + (dev.name || ''), 2500);
-        else toast('推送失败：' + ((r && r.error) || '未知错误'), 3000);
+        if (r && r.ok) {
+          setLanDeviceStatus(dev.id, 'ok');
+          toast('已推送到 ' + (dev.name || ''), 2500);
+        } else {
+          setLanDeviceStatus(dev.id, 'error', (r && r.error) || '未知错误');
+          toast('推送失败：' + ((r && r.error) || '未知错误'), 3000);
+        }
       });
       const removeBtn = document.createElement('button');
       removeBtn.textContent = '移除';
@@ -1474,13 +1499,13 @@
         if (!window.confirm('移除设备「' + (dev.name || '') + '」？')) return;
         if (typeof shell.lanRemoveDevice !== 'function') return;
         const list = await shell.lanRemoveDevice(dev.id).catch(() => []);
+        delete lanDeviceStatus[dev.id];
         renderLanDevices(list);
       });
       actions.appendChild(pullBtn);
-      actions.appendChild(pushBtn);
+      actions.appendChild(syncBtn);
       actions.appendChild(removeBtn);
-      item.appendChild(cb);
-      item.appendChild(main);
+      item.appendChild(row1);
       item.appendChild(actions);
       lanDevicesList.appendChild(item);
     });
