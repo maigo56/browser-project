@@ -3903,4 +3903,15 @@
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && panelOpen) closePanel();
   });
+
+  (function moveOrphanPanels() {
+    const pl = document.getElementById('panel-layer');
+    if (!pl) return;
+    ['logs-panel', 'lan-device-edit-panel'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el && el.parentNode !== pl) {
+        try { pl.appendChild(el); } catch (e) {}
+      }
+    });
+  })();
 })();
