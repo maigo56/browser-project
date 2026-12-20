@@ -72,6 +72,7 @@ contextBridge.exposeInMainWorld('browserShell', {
   lanListDevices: () => ipcRenderer.invoke('lan:list-devices'),
   lanRemoveDevice: (deviceId) => ipcRenderer.invoke('lan:remove-device', deviceId),
   lanUpdateDeviceAutoSync: (deviceId, autoSync) => ipcRenderer.invoke('lan:update-device-autosync', deviceId, autoSync),
+  lanUpdateDevice: (deviceId, patch) => ipcRenderer.invoke('lan:update-device', deviceId, patch),
   lanPushConflictList: (deviceId) => ipcRenderer.invoke('lan:push-conflict-list', deviceId),
   getLogs: () => ipcRenderer.invoke('logs:get'),
   clearLogs: () => ipcRenderer.invoke('logs:clear'),
