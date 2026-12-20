@@ -273,7 +273,7 @@
         try { return Promise.resolve(parseTabs(bridge.syncClearConflicts())); } catch (e) { return Promise.resolve([]); }
       },
       resolveConflictItem: (conflictId, itemId, choice) => {
-        try { return Promise.resolve(parseTabs(bridge.syncResolveConflictItem(conflictId, itemId, choice))); } catch (e) { return Promise.resolve([]); }
+        try { return Promise.resolve(parseTabs(bridge.syncResolveConflictItem(String(conflictId), itemId, choice))); } catch (e) { return Promise.resolve([]); }
       },
       pruneResolvedConflicts: () => {
         try { return Promise.resolve(parseTabs(bridge.syncPruneResolvedConflicts())); } catch (e) { return Promise.resolve([]); }
