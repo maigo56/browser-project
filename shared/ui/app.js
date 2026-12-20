@@ -69,6 +69,8 @@
     onConflictsChanged: () => () => {},
     onConflictRollback: () => () => {},
     commitConflicts: () => Promise.resolve({ ok: false, error: '当前平台不支持' }),
+    getLogs: () => Promise.resolve(''),
+    clearLogs: () => Promise.resolve(),
     onLanDataImported: () => () => {},
     onLanDevicesChanged: () => () => {}
   };
@@ -439,6 +441,8 @@
           return Promise.resolve(r || { ok: false, error: '解析失败' });
         } catch (e) { return Promise.resolve({ ok: false, error: e.message || '提交失败' }); }
       },
+      getLogs: () => { try { return Promise.resolve(bridge.getLogs() || ''); } catch (e) { return Promise.resolve(''); } },
+      clearLogs: () => { try { bridge.clearLogs(); } catch (e) {} return Promise.resolve(); },
       onConflictsChanged: (cb) => {
         window.__androidConflictsChanged = function () {
           if (typeof cb === 'function') { try { cb(); } catch (e) {} }
@@ -604,6 +608,11 @@
   const lanTabsDeviceSelect = $('lan-tabs-device-select');
   const lanTabsRefresh = $('lan-tabs-refresh');
   const lanTabsList = $('lan-tabs-list');
+  const logsPanel = $('logs-panel');
+  const logsContent = $('logs-content');
+  const logsRefreshBtn = $('logs-refresh');
+  const logsCopyBtn = $('logs-copy');
+  const logsClearBtn = $('logs-clear');
   const bookmarkEditPanel = $('bookmark-edit-panel');
   const bmEditTitle = $('bm-edit-title');
   const bmEditName = $('bm-edit-name');
@@ -843,6 +852,7 @@
     if (importModePanel) importModePanel.classList.toggle('hidden', name !== 'import-mode');
     if (conflictsPanel) conflictsPanel.classList.toggle('hidden', name !== 'conflicts');
     if (lanTabsPanel) lanTabsPanel.classList.toggle('hidden', name !== 'lan-tabs');
+    if (logsPanel) logsPanel.classList.toggle('hidden', name !== 'logs');
     syncUiHeight();
     if (name === 'bookmark') {
       if (bmManageMode) toggleBmManageMode(false);
@@ -856,6 +866,7 @@
     if (name === 'sync') renderSyncPanel();
     if (name === 'conflicts') renderConflicts();
     if (name === 'lan-tabs') startLanTabsPanel();
+    if (name === 'logs') renderLogs();
   }
 
   async function commitConflictsOnClose() {
@@ -904,6 +915,7 @@
       if (importModePanel) importModePanel.classList.toggle('hidden', prev !== 'import-mode');
       if (conflictsPanel) conflictsPanel.classList.toggle('hidden', prev !== 'conflicts');
       if (lanTabsPanel) lanTabsPanel.classList.toggle('hidden', prev !== 'lan-tabs');
+      if (logsPanel) logsPanel.classList.toggle('hidden', prev !== 'logs');
       if (closingName === 'lan-tabs') stopLanTabsPanel();
       if (prev === 'bookmark') renderBookmarks();
       const _ov = pendingParentOverride;
@@ -939,6 +951,7 @@
     if (importModePanel) importModePanel.classList.add('hidden');
     if (conflictsPanel) conflictsPanel.classList.add('hidden');
     if (lanTabsPanel) lanTabsPanel.classList.add('hidden');
+    if (logsPanel) logsPanel.classList.add('hidden');
     if (closingName === 'lan-tabs') stopLanTabsPanel();
     promptCallback = null;
     syncUiHeight();
@@ -3126,6 +3139,7 @@
       { label: 'TTS 设置', action: 'settings' },
       { label: '数据同步 / 备份', action: 'sync' },
       { label: '同步设备', action: 'lan-tabs' },
+      { label: '日志', action: 'logs' },
       { label: '开发者工具', action: 'devtools' },
       { label: '退出', action: 'quit' }
     ];
@@ -3152,6 +3166,7 @@
           else if (it.action === 'settings') openPanel('settings');
           else if (it.action === 'sync') openPanel('sync');
           else if (it.action === 'lan-tabs') openPanel('lan-tabs');
+          else if (it.action === 'logs') openPanel('logs');
           else if (it.action === 'devtools') {
             if (shell.platform === 'android') {
               toast('安卓端暂不支持开发者工具', 2000);
@@ -3641,6 +3656,45 @@
     if (!window.confirm('删除全部历史记录？此操作不可撤销。')) return;
     if (typeof shell.deleteHistoryBefore !== 'function') return;
     shell.deleteHistoryBefore(Date.now() + 86400000).then(() => renderHistory()).catch(() => {});
+  });
+
+  // ── 日志面板 ──
+  function renderLogs() {
+    if (!logsContent) return;
+    if (typeof shell.getLogs !== 'function') {
+      logsContent.textContent = '当前平台不支持';
+      return;
+    }
+    shell.getLogs().then((text) => {
+      logsContent.textContent = text || '（暂无日志）';
+      logsContent.scrollTop = logsContent.scrollHeight;
+    }).catch(() => { logsContent.textContent = '读取失败'; });
+  }
+
+  if (logsRefreshBtn) logsRefreshBtn.addEventListener('click', () => renderLogs());
+  if (logsClearBtn) logsClearBtn.addEventListener('click', async () => {
+    if (typeof shell.clearLogs !== 'function') return;
+    await shell.clearLogs().catch(() => {});
+    renderLogs();
+  });
+  if (logsCopyBtn) logsCopyBtn.addEventListener('click', async () => {
+    const txt = logsContent ? logsContent.textContent : '';
+    if (!txt) { toast('没有可复制的内容', 2000); return; }
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(txt);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = txt;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
+      toast('日志已复制', 2000);
+    } catch (e) {
+      toast('复制失败：' + (e && e.message ? e.message : e), 2500);
+    }
   });
 
   // ── 面板关闭 ──
