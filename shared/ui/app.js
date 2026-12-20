@@ -68,6 +68,7 @@
     lanPushConflictList: () => Promise.resolve({ ok: false, error: '当前平台不支持' }),
     onConflictsChanged: () => () => {},
     onConflictRollback: () => () => {},
+    commitConflicts: () => Promise.resolve({ ok: false, error: '当前平台不支持' }),
     onLanDataImported: () => () => {},
     onLanDevicesChanged: () => () => {}
   };
@@ -111,6 +112,17 @@
       try {
         const r = JSON.parse(json);
         emit('lanDataImported', r);
+      } catch (e) {}
+    };
+
+    window.__androidConflictCommitResult = function (json) {
+      try {
+        const r = JSON.parse(json);
+        if (window.__androidConflictCommitPending) {
+          const fn = window.__androidConflictCommitPending;
+          window.__androidConflictCommitPending = null;
+          fn(r);
+        }
       } catch (e) {}
     };
 
@@ -418,6 +430,14 @@
           if (typeof cb === 'function') { try { cb(itemId); } catch (e) {} }
         };
         return () => { window.__androidConflictRollback = null; };
+      },
+      commitConflicts: () => {
+        try {
+          const s = bridge.syncCommitConflicts();
+          const r = JSON.parse(s);
+          if (r.ok && r.pending) { return new Promise((resolve) => { window.__androidConflictCommitPending = resolve; }); }
+          return Promise.resolve(r || { ok: false, error: '解析失败' });
+        } catch (e) { return Promise.resolve({ ok: false, error: e.message || '提交失败' }); }
       },
       onConflictsChanged: (cb) => {
         window.__androidConflictsChanged = function () {
