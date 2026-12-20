@@ -231,6 +231,9 @@
   .popup-menu-back:hover { background: #e8f1fb; }
   .popup-menu-title { flex: 1; text-align: center; font-size: 13px; font-weight: 600; color: #333; }
 
+  /* 日志面板 */
+  #logs-content { font-family: 'Consolas', 'Monaco', monospace; font-size: 11px; line-height: 1.5; white-space: pre-wrap; word-break: break-all; padding: 8px 12px; color: #333; }
+
   /* 网页右键/长按菜单 */
   #web-context-menu { position: fixed; min-width: 150px; background: #fff; border: 1px solid #d5d8dc; border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,0.2); z-index: 99999; padding: 4px 0; }
   #web-context-menu.hidden { display: none; }
@@ -691,6 +694,19 @@
         <p class="hint">朗读引擎、语速、段落字数、滚动偏移将在 TTS 批次接入后生效。当前仅展示骨架。</p>
       </div>
     </div>
+  </div>
+
+  <div id="logs-panel" class="panel hidden">
+    <div class="panel-header">
+      <span>日志</span>
+      <span style="display:flex;gap:10px;align-items:center;">
+        <span id="logs-refresh" class="panel-header-action">刷新</span>
+        <span id="logs-copy" class="panel-header-action">复制</span>
+        <span id="logs-clear" class="panel-header-action">清空</span>
+        <span class="panel-close" data-close="logs">✕</span>
+      </span>
+    </div>
+    <div id="logs-content" class="panel-body" style="padding:0;">（暂无日志）</div>
   </div>
 
   <div id="web-context-menu" class="hidden"></div>
