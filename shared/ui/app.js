@@ -65,6 +65,7 @@
     lanCloseTab: () => Promise.resolve({ ok: false, error: '当前平台不支持' }),
     lanRemoveDevice: () => Promise.resolve([]),
     lanUpdateDeviceAutoSync: () => Promise.resolve([]),
+    lanUpdateDevice: () => Promise.resolve([]),
     lanPushConflictList: () => Promise.resolve({ ok: false, error: '当前平台不支持' }),
     onConflictsChanged: () => () => {},
     onConflictRollback: () => () => {},
@@ -419,6 +420,7 @@
       lanListDevices: () => { try { return Promise.resolve(parseTabs(bridge.lanListDevices())); } catch (e) { return Promise.resolve([]); } },
       lanRemoveDevice: (deviceId) => { try { return Promise.resolve(parseTabs(bridge.lanRemoveDevice(deviceId || ''))); } catch (e) { return Promise.resolve([]); } },
       lanUpdateDeviceAutoSync: (deviceId, autoSync) => { try { return Promise.resolve(parseTabs(bridge.lanUpdateDeviceAutoSync(deviceId || '', !!autoSync))); } catch (e) { return Promise.resolve([]); } },
+      lanUpdateDevice: (deviceId, patch) => { try { return Promise.resolve(parseTabs(bridge.lanUpdateDevice(deviceId || '', JSON.stringify(patch || {})))); } catch (e) { return Promise.resolve([]); } },
       lanPushConflictList: (deviceId) => {
         try {
           const s = bridge.lanPushConflictList(deviceId || '');
@@ -608,6 +610,16 @@
   const lanTabsDeviceSelect = $('lan-tabs-device-select');
   const lanTabsRefresh = $('lan-tabs-refresh');
   const lanTabsList = $('lan-tabs-list');
+  const lanDeviceEditPanel = $('lan-device-edit-panel');
+  const lanEditName = $('lan-edit-name');
+  const lanEditHost = $('lan-edit-host');
+  const lanEditPort = $('lan-edit-port');
+  const lanEditToken = $('lan-edit-token');
+  const lanEditAlts = $('lan-edit-alts');
+  const lanEditAddAlt = $('lan-edit-add-alt');
+  const lanEditCancel = $('lan-edit-cancel');
+  const lanEditSave = $('lan-edit-save');
+  let lanEditDeviceId = null;
   const logsPanel = $('logs-panel');
   const logsContent = $('logs-content');
   const logsRefreshBtn = $('logs-refresh');
@@ -853,6 +865,7 @@
     if (conflictsPanel) conflictsPanel.classList.toggle('hidden', name !== 'conflicts');
     if (lanTabsPanel) lanTabsPanel.classList.toggle('hidden', name !== 'lan-tabs');
     if (logsPanel) logsPanel.classList.toggle('hidden', name !== 'logs');
+    if (lanDeviceEditPanel) lanDeviceEditPanel.classList.toggle('hidden', name !== 'lan-device-edit');
     syncUiHeight();
     if (name === 'bookmark') {
       if (bmManageMode) toggleBmManageMode(false);
@@ -867,6 +880,7 @@
     if (name === 'conflicts') renderConflicts();
     if (name === 'lan-tabs') startLanTabsPanel();
     if (name === 'logs') renderLogs();
+    if (name === 'lan-device-edit') renderLanDeviceEdit();
   }
 
   function commitConflictsOnClose() {
@@ -916,6 +930,7 @@
       if (conflictsPanel) conflictsPanel.classList.toggle('hidden', prev !== 'conflicts');
       if (lanTabsPanel) lanTabsPanel.classList.toggle('hidden', prev !== 'lan-tabs');
       if (logsPanel) logsPanel.classList.toggle('hidden', prev !== 'logs');
+      if (lanDeviceEditPanel) lanDeviceEditPanel.classList.toggle('hidden', prev !== 'lan-device-edit');
       if (closingName === 'lan-tabs') stopLanTabsPanel();
       if (prev === 'bookmark') renderBookmarks();
       const _ov = pendingParentOverride;
@@ -952,6 +967,7 @@
     if (conflictsPanel) conflictsPanel.classList.add('hidden');
     if (lanTabsPanel) lanTabsPanel.classList.add('hidden');
     if (logsPanel) logsPanel.classList.add('hidden');
+    if (lanDeviceEditPanel) lanDeviceEditPanel.classList.add('hidden');
     if (closingName === 'lan-tabs') stopLanTabsPanel();
     promptCallback = null;
     syncUiHeight();
@@ -1462,6 +1478,13 @@
       row1.appendChild(statusBadge);
       const actions = document.createElement('div');
       actions.className = 'lan-device-actions';
+      const editBtn = document.createElement('button');
+      editBtn.textContent = '编辑';
+      editBtn.title = '编辑设备信息';
+      editBtn.addEventListener('click', () => {
+        lanEditDeviceId = dev.id;
+        openPanel('lan-device-edit', 'sync');
+      });
       const pullBtn = document.createElement('button');
       pullBtn.textContent = '拉取';
       pullBtn.title = '拉取对方数据';
@@ -1469,8 +1492,13 @@
         if (typeof shell.lanPullData !== 'function') return;
         toast('正在拉取 ' + (dev.name || '') + ' 的数据...', 2000);
         const r = await shell.lanPullData(dev.id).catch(() => ({ ok: false, error: '未知错误' }));
-        if (!r || !r.ok) { toast('拉取失败：' + ((r && r.error) || '未知错误'), 3000); return; }
+        if (!r || !r.ok) {
+          setLanDeviceStatus(dev.id, 'error', (r && r.error) || '未知错误');
+          toast('拉取失败：' + ((r && r.error) || '未知错误'), 3000);
+          return;
+        }
         if (!r.payload || !r.payload.data) { toast('数据格式无效', 2500); return; }
+        setLanDeviceStatus(dev.id, 'ok');
         pendingImportPayload = r.payload;
         pendingImportSource = 'lan';
         openPanel('import-mode', 'sync');
@@ -1502,6 +1530,7 @@
         delete lanDeviceStatus[dev.id];
         renderLanDevices(list);
       });
+      actions.appendChild(editBtn);
       actions.appendChild(pullBtn);
       actions.appendChild(syncBtn);
       actions.appendChild(removeBtn);
@@ -3682,6 +3711,84 @@
     if (typeof shell.deleteHistoryBefore !== 'function') return;
     shell.deleteHistoryBefore(Date.now() + 86400000).then(() => renderHistory()).catch(() => {});
   });
+
+  // ── 设备编辑弹窗 ──
+  function renderLanEditAltRow(alt) {
+    const row = document.createElement('div');
+    row.className = 'lan-alt-row';
+    const hostInput = document.createElement('input');
+    hostInput.type = 'text';
+    hostInput.placeholder = '备用 IP';
+    hostInput.value = (alt && alt.host) || '';
+    const portInput = document.createElement('input');
+    portInput.type = 'number';
+    portInput.className = 'alt-port';
+    portInput.placeholder = '端口';
+    portInput.min = '1';
+    portInput.max = '65535';
+    portInput.value = (alt && alt.port) || '';
+    const delBtn = document.createElement('button');
+    delBtn.className = 'alt-del';
+    delBtn.textContent = '✕';
+    delBtn.title = '删除';
+    delBtn.addEventListener('click', () => row.remove());
+    row.appendChild(hostInput);
+    row.appendChild(portInput);
+    row.appendChild(delBtn);
+    return row;
+  }
+
+  function renderLanDeviceEdit() {
+    if (!lanEditDeviceId) return;
+    const dev = lastLanDevices.find(d => d.id === lanEditDeviceId);
+    if (!dev) { closePanel(); return; }
+    if (lanEditName) lanEditName.value = dev.name || '';
+    if (lanEditHost) lanEditHost.value = dev.host || '';
+    if (lanEditPort) lanEditPort.value = dev.port || '';
+    if (lanEditToken) lanEditToken.value = dev.token || '';
+    if (lanEditAlts) {
+      lanEditAlts.innerHTML = '';
+      const alts = Array.isArray(dev.altHosts) ? dev.altHosts : [];
+      alts.forEach(a => lanEditAlts.appendChild(renderLanEditAltRow(a)));
+    }
+  }
+
+  if (lanEditAddAlt) {
+    lanEditAddAlt.addEventListener('click', () => {
+      if (!lanEditAlts) return;
+      lanEditAlts.appendChild(renderLanEditAltRow({ host: '', port: '' }));
+    });
+  }
+  if (lanEditCancel) lanEditCancel.addEventListener('click', () => { lanEditDeviceId = null; closePanel(); });
+  if (lanEditSave) {
+    lanEditSave.addEventListener('click', async () => {
+      if (!lanEditDeviceId) { closePanel(); return; }
+      const name = (lanEditName && lanEditName.value.trim()) || '';
+      const host = (lanEditHost && lanEditHost.value.trim()) || '';
+      const port = lanEditPort ? (parseInt(lanEditPort.value, 10) || 0) : 0;
+      const token = (lanEditToken && lanEditToken.value) || '';
+      if (!host) { toast('请输入 IP 地址', 2000); return; }
+      if (!port || port <= 0 || port >= 65536) { toast('请输入正确的端口', 2000); return; }
+      const altHosts = [];
+      if (lanEditAlts) {
+        const rows = lanEditAlts.querySelectorAll('.lan-alt-row');
+        rows.forEach(r => {
+          const inputs = r.querySelectorAll('input');
+          if (inputs.length >= 2) {
+            const ah = inputs[0].value.trim();
+            const ap = parseInt(inputs[1].value, 10) || 0;
+            if (ah && ap > 0 && ap < 65536) altHosts.push({ host: ah, port: ap });
+          }
+        });
+      }
+      if (typeof shell.lanUpdateDevice !== 'function') { closePanel(); return; }
+      const list = await shell.lanUpdateDevice(lanEditDeviceId, { name, host, port, token, altHosts }).catch(() => []);
+      lanEditDeviceId = null;
+      renderLanDevices(list);
+      toast('设备已保存', 2000);
+      closePanel();
+    });
+  }
 
   // ── 日志面板 ──
   function renderLogs() {
