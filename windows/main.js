@@ -2,6 +2,28 @@ const { app, BrowserWindow, WebContentsView, ipcMain, dialog, session } = requir
 const path = require('path');
 const fs = require('fs');
 
+// ── 日志缓冲 ──
+const winLogBuffer = [];
+function pushWinLog(tag, msg) {
+  try {
+    const now = new Date();
+    const t = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0') + ':' + String(now.getSeconds()).padStart(2, '0') + '.' + String(now.getMilliseconds()).padStart(3, '0');
+    winLogBuffer.push(t + ' ' + tag + ' ' + msg);
+    while (winLogBuffer.length > 500) winLogBuffer.shift();
+  } catch (e) {}
+}
+function _fmtArgs(args) {
+  try {
+    return Array.prototype.slice.call(args).map(a => (typeof a === 'string' ? a : JSON.stringify(a))).join(' ');
+  } catch (e) { return ''; }
+}
+const _origConsoleLog = console.log.bind(console);
+const _origConsoleError = console.error.bind(console);
+const _origConsoleWarn = console.warn.bind(console);
+console.log = function () { try { pushWinLog('[main]', _fmtArgs(arguments)); } catch (e) {}; _origConsoleLog.apply(console, arguments); };
+console.error = function () { try { pushWinLog('[main-err]', _fmtArgs(arguments)); } catch (e) {}; _origConsoleError.apply(console, arguments); };
+console.warn = function () { try { pushWinLog('[main-warn]', _fmtArgs(arguments)); } catch (e) {}; _origConsoleWarn.apply(console, arguments); };
+
 // ── 便携模式：所有运行期数据落在程序目录 ──
 // 注意：electron-builder portable target 会把 exe 解压到 %TEMP% 再启动，
 // 这是 portable 的固有机机制，不可更改；好在退出时该目录会被自动清理。
@@ -1646,6 +1668,10 @@ function createWindow() {
   mainWindow.contentView.addChildView(uiView);
   attachShortcutHandler(uiView.webContents);
 
+  uiView.webContents.on('console-message', (e, level, message) => {
+    pushWinLog('[ui]', message);
+  });
+
   // 底部朗读状态条：独立于 UI 层，只在朗读激活时出现
   ttsBarView = new WebContentsView({
     webPreferences: {
@@ -1884,6 +1910,10 @@ function createTab(url, options) {
   view.webContents.on('context-menu', (e, params) => {
     if (!params.linkURL) return;
     sendToUi('web-context-menu', { linkURL: params.linkURL, x: params.x, y: params.y + TOP_UI_HEIGHT });
+  });
+
+  view.webContents.on('console-message', (e, level, message) => {
+    pushWinLog('[page]', message);
   });
 
   view.webContents.on('page-title-updated', (e, title) => {
@@ -2421,6 +2451,8 @@ ipcMain.handle('web:context-open-new-tab', (e, url) => {
   const id = createTab(url, { background: true });
   return { ok: true, id };
 });
+ipcMain.handle('logs:get', () => winLogBuffer.join('\n'));
+ipcMain.handle('logs:clear', () => { winLogBuffer.length = 0; return true; });
 ipcMain.handle('devtools:open', () => {
   const tab = tabs.find(t => t.id === activeTabId);
   if (!tab) {
