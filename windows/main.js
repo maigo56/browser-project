@@ -1339,7 +1339,10 @@ function mergeSettings(local, remote) {
   const diffs = [];
   const keys = ['rate', 'blockSize', 'scrollRatio'];
   for (const k of keys) {
-    if (String(local[k] ?? '') !== String(remote[k] ?? '')) diffs.push(k);
+    if (String(local[k] ?? '') !== String(remote[k] ?? '')) {
+      diffs.push(k);
+      try { console.log('[mergeSettings] diff ' + k + ': local=' + String(local[k] ?? '') + ' remote=' + String(remote[k] ?? '')); } catch (e) {}
+    }
   }
   if (diffs.length === 0) return { merged: local, conflicts: [] };
   return {
@@ -1447,6 +1450,23 @@ function applySyncPayload(payload, mode, source) {
   historyCache = hist.merged;
   scheduleHistoryWrite();
   try { autoCleanResolvedConflicts(); } catch (e) {}
+  if (resolvedSet.size > 0) {
+    try {
+      const single0 = readConflicts();
+      if (single0 && Array.isArray(single0.items)) {
+        const remaining0 = single0.items.filter(it => {
+          const tag = (it.type || '') + '::' + (it.key || '');
+          return !resolvedSet.has(tag);
+        });
+        if (remaining0.length === 0) {
+          writeConflicts(null);
+        } else if (remaining0.length !== single0.items.length) {
+          single0.items = remaining0;
+          writeConflicts(single0);
+        }
+      }
+    } catch (e) {}
+  }
   const allConflicts = [].concat(bm.conflicts, hist.conflicts, sett.conflicts);
   const bmLenChanged = bm.merged.length !== localBookmarks.length;
   const histLenChanged = hist.merged.length !== localHistory.length;
