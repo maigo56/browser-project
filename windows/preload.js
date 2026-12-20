@@ -41,6 +41,7 @@ contextBridge.exposeInMainWorld('browserShell', {
   getConflicts: () => ipcRenderer.invoke('sync:get-conflicts'),
   clearConflicts: () => ipcRenderer.invoke('sync:clear-conflicts'),
   pruneResolvedConflicts: () => ipcRenderer.invoke('sync:prune-resolved'),
+  commitConflicts: () => ipcRenderer.invoke('sync:commit-conflicts'),
 
   // WebDAV 云端备份
   webdavTest: () => ipcRenderer.invoke('webdav:test'),
