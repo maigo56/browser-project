@@ -869,24 +869,24 @@
     if (name === 'logs') renderLogs();
   }
 
-  async function commitConflictsOnClose() {
+  function commitConflictsOnClose() {
     if (typeof shell.commitConflicts !== 'function') return;
-    try {
-      const r = await shell.commitConflicts();
+    shell.commitConflicts().then((r) => {
       if (r && r.ok) {
         if (r.pruned) toast('冲突已同步', 2000);
       } else {
         toast('推送失败，已回滚（对方设备可能未连接）', 3500);
       }
-    } catch (e) {}
-    if (typeof updateSyncConflictsCount === 'function') updateSyncConflictsCount();
+      if (typeof updateSyncConflictsCount === 'function') updateSyncConflictsCount();
+      if (panelOpen === 'conflicts') renderConflicts();
+    }).catch(() => {});
   }
 
   async function closePanel() {
     if (panelOpen === null) return;
     const closingName = panelOpen;
     if (closingName === 'conflicts') {
-      await commitConflictsOnClose();
+      commitConflictsOnClose();
     }
     if (panelReturnTo) {
       if (panelReturnToStack.length > 0) {
