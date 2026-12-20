@@ -1122,6 +1122,9 @@ function pruneResolvedConflicts() {
   const single = readConflicts();
   if (!single) return [];
   const items = Array.isArray(single.items) ? single.items : [];
+  for (const it of items) {
+    if (it.resolved && it.localBackup) delete it.localBackup;
+  }
   const remaining = items.filter(it => !it.resolved);
   if (remaining.length === 0) {
     writeConflicts(null);
@@ -2177,22 +2180,19 @@ ipcMain.handle('sync:resolve-conflict-item', async (e, conflictId, itemId, choic
   const items = Array.isArray(single.items) ? single.items : [];
   const item = items.find(it => it.id === itemId);
   if (!item) return [single];
-  let oldBookmarkEntry = null, oldBookmarkOrder = null, oldHistoryEntry = null, oldSettings = null;
-  if (choice === 'remote') {
+  if (choice === 'remote' && !item.localBackup) {
     if (item.type === 'bookmark') {
       const bms0 = readBookmarks();
-      const idx0 = bms0.findIndex(b => b.type === 'bookmark' && b.url === item.key);
-      if (idx0 >= 0) oldBookmarkEntry = { idx: idx0, entry: JSON.parse(JSON.stringify(bms0[idx0])) };
+      const oldB = bms0.find(b => b.type === 'bookmark' && b.url === item.key);
+      if (oldB) item.localBackup = JSON.parse(JSON.stringify(oldB));
     } else if (item.type === 'history') {
       const hist0 = loadHistory();
-      for (let i = 0; i < hist0.length; i++) {
-        const k0 = (hist0[i].url || '') + '|' + String(hist0[i].visitedAt || 0);
-        if (k0 === item.key) { oldHistoryEntry = { idx: i, entry: JSON.parse(JSON.stringify(hist0[i])) }; break; }
-      }
+      const oldH = hist0.find(h => ((h.url || '') + '|' + (h.visitedAt || 0)) === item.key);
+      if (oldH) item.localBackup = JSON.parse(JSON.stringify(oldH));
     } else if (item.type === 'settings') {
-      oldSettings = JSON.parse(JSON.stringify(readSettings()));
+      item.localBackup = JSON.parse(JSON.stringify(readSettings()));
     } else if (item.type === 'bookmark-order') {
-      oldBookmarkOrder = JSON.parse(JSON.stringify(readBookmarks()));
+      item.localBackup = JSON.parse(JSON.stringify(readBookmarks()));
     }
   }
   item.resolved = choice === 'local' ? 'local' : (choice === 'remote' ? 'remote' : null);
@@ -2221,47 +2221,57 @@ ipcMain.handle('sync:resolve-conflict-item', async (e, conflictId, itemId, choic
     } catch (e) {}
   }
   writeConflicts(single);
-  let anySuccess = false;
-  let anyTried = false;
+  return [single];
+});
+
+ipcMain.handle('sync:commit-conflicts', async () => {
+  const single = readConflicts();
+  if (!single) return { ok: true, skipped: true };
+  const items = Array.isArray(single.items) ? single.items : [];
+  const resolvedItems = items.filter(it => it.resolved === 'local' || it.resolved === 'remote');
+  if (resolvedItems.length === 0) return { ok: true, skipped: true };
   const devList = readDevices();
-  for (const dev of devList) {
-    if (!dev.host || !dev.port || !dev.token) continue;
-    anyTried = true;
-    try {
-      const payload = collectSyncPayload();
+  let anyTried = false;
+  let anySuccess = false;
+  try {
+    const payload = collectSyncPayload();
+    for (const dev of devList) {
+      if (!dev.host || !dev.port || !dev.token) continue;
+      anyTried = true;
       const r = await lanHttpRequest(dev.host, dev.port, 'POST', '/data', payload, dev.token, 15000);
       if (r.ok && r.json && r.json.ok) anySuccess = true;
-    } catch (err) {}
-  }
+    }
+  } catch (e) {}
   if (!anyTried || anySuccess) {
-    return [single];
+    pruneResolvedConflicts();
+    return { ok: true, pruned: true };
   }
-  item.resolved = null;
-  if (choice === 'remote') {
-    if (oldBookmarkEntry) {
-      const bms2 = readBookmarks();
-      if (oldBookmarkEntry.idx >= 0 && oldBookmarkEntry.idx < bms2.length) {
-        bms2[oldBookmarkEntry.idx] = oldBookmarkEntry.entry;
-        writeBookmarks(bms2);
-      }
-    }
-    if (oldHistoryEntry) {
-      const hist2 = loadHistory();
-      if (oldHistoryEntry.idx >= 0 && oldHistoryEntry.idx < hist2.length) {
-        hist2[oldHistoryEntry.idx] = oldHistoryEntry.entry;
+  for (const it of resolvedItems) {
+    if (it.resolved === 'remote' && it.localBackup) {
+      if (it.type === 'bookmark') {
+        const bms = readBookmarks();
+        const idx = bms.findIndex(b => b.type === 'bookmark' && b.url === it.key);
+        if (idx >= 0) bms[idx] = JSON.parse(JSON.stringify(it.localBackup));
+        writeBookmarks(bms);
+      } else if (it.type === 'history') {
+        const hist = loadHistory();
+        for (let i = 0; i < hist.length; i++) {
+          const k = (hist[i].url || '') + '|' + String(hist[i].visitedAt || 0);
+          if (k === it.key) { hist[i] = JSON.parse(JSON.stringify(it.localBackup)); break; }
+        }
         scheduleHistoryWrite();
+      } else if (it.type === 'settings') {
+        writeSettings(it.localBackup);
+        loadTtsOptions();
+      } else if (it.type === 'bookmark-order') {
+        writeBookmarks(it.localBackup);
       }
     }
-    if (oldSettings) {
-      writeSettings(oldSettings);
-      loadTtsOptions();
-    }
-    if (oldBookmarkOrder) {
-      writeBookmarks(oldBookmarkOrder);
-    }
+    it.resolved = null;
+    delete it.localBackup;
   }
   writeConflicts(single);
-  return [single];
+  return { ok: false, error: '推送失败，已回滚', rolledBack: resolvedItems.length };
 });
 ipcMain.handle('sync:export-file', async () => {
   try {
