@@ -406,10 +406,6 @@ class MainActivity : Activity() {
     }
 
     private fun closeTabWithCheck(id: Int): JSONObject {
-        if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) {
-            runOnUiThread { closeTabWithCheck(id) }
-            return JSONObject().put("ok", true)
-        }
         val link = getTabLinkByLocalId(id)
         if (link != null) {
             val r = JSONObject()
@@ -418,7 +414,11 @@ class MainActivity : Activity() {
             r.put("link", link)
             return r
         }
-        doCloseTab(id)
+        if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) {
+            runOnUiThread { doCloseTab(id) }
+        } else {
+            doCloseTab(id)
+        }
         return JSONObject().put("ok", true)
     }
 
