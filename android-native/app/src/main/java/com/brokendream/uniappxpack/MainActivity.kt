@@ -170,10 +170,13 @@ class MainActivity : Activity() {
 
         val savedTabs = loadTabsState()
         if (savedTabs != null) {
+            val nId = savedTabs.optInt("nextTabId", 0)
+            if (nId > 0) nextTabId = nId
             val arr = savedTabs.getJSONArray("tabs")
             for (i in 0 until arr.length()) {
                 val e = arr.getJSONObject(i)
-                createTab(e.optString("url", ""), deferLoad = true, initialTitle = e.optString("title", ""))
+                val eid = e.optInt("id", 0)
+                createTab(e.optString("url", ""), deferLoad = true, initialTitle = e.optString("title", ""), explicitId = eid)
             }
             val idx = savedTabs.optInt("activeIndex", 0)
             if (idx >= 0 && idx < tabs.size) switchTab(tabs[idx].id)
@@ -334,12 +337,13 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun createTab(url: String?, deferLoad: Boolean = false, initialTitle: String? = null, background: Boolean = false): Int {
+    private fun createTab(url: String?, deferLoad: Boolean = false, initialTitle: String? = null, background: Boolean = false, explicitId: Int = 0): Int {
         if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) {
-            runOnUiThread { createTab(url, deferLoad, initialTitle, background) }
+            runOnUiThread { createTab(url, deferLoad, initialTitle, background, explicitId) }
             return -1
         }
-        val id = nextTabId++
+        val id = if (explicitId > 0) explicitId else nextTabId++
+        if (explicitId >= nextTabId) nextTabId = explicitId + 1
         val wv = createWebView()
         wv.visibility = View.GONE
         tabContainer.addView(wv, FrameLayout.LayoutParams(
@@ -442,9 +446,11 @@ class MainActivity : Activity() {
     private fun serializeTabsState(): JSONObject {
         val obj = JSONObject()
         obj.put("activeIndex", tabs.indexOfFirst { it.id == activeTabId })
+        obj.put("nextTabId", nextTabId)
         val arr = JSONArray()
         for (t in tabs) {
             val e = JSONObject()
+            e.put("id", t.id)
             e.put("url", if (t.pendingUrl.isNotBlank()) t.pendingUrl else t.url)
             e.put("title", t.title)
             arr.put(e)
