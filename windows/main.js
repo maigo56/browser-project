@@ -342,7 +342,8 @@ let tabsStateWriteTimer = null;
 function serializeTabsState() {
   return {
     activeIndex: tabs.findIndex(t => t.id === activeTabId),
-    tabs: tabs.map(t => ({ url: t.pendingUrl || t.url || '', title: t.title || '' }))
+    nextTabId: nextTabId,
+    tabs: tabs.map(t => ({ id: t.id, url: t.pendingUrl || t.url || '', title: t.title || '' }))
   };
 }
 
@@ -1763,7 +1764,12 @@ function createWindow() {
     if (tabs.length > 0) return;
     const saved = loadTabsState();
     if (saved && saved.tabs && saved.tabs.length > 0) {
-      saved.tabs.forEach(t => createTab(t.url || '', { deferLoad: true, title: t.title || '' }));
+      if (typeof saved.nextTabId === 'number' && saved.nextTabId > 0) nextTabId = saved.nextTabId;
+      saved.tabs.forEach(t => {
+        const opt = { deferLoad: true, title: t.title || '' };
+        if (typeof t.id === 'number' && t.id > 0) opt.id = t.id;
+        createTab(t.url || '', opt);
+      });
       const idx = (typeof saved.activeIndex === 'number' && saved.activeIndex >= 0 && saved.activeIndex < tabs.length) ? saved.activeIndex : 0;
       if (tabs[idx]) switchTab(tabs[idx].id);
     } else {
@@ -1924,11 +1930,13 @@ function createTab(url, options) {
   const deferLoad = options && options.deferLoad;
   const background = options && options.background;
   const initialTitle = (options && options.title) || '新标签页';
+  const explicitId = options && typeof options.id === 'number' && options.id > 0 ? options.id : 0;
   // 从无标签状态恢复时，把 uiView 高度收回顶栏，让网页层正常显示
   if (tabs.length === 0) {
     setUiHeight(TOP_UI_HEIGHT);
   }
-  const id = nextTabId++;
+  const id = explicitId > 0 ? explicitId : nextTabId++;
+  if (explicitId >= nextTabId) nextTabId = explicitId + 1;
   const view = new WebContentsView({
     webPreferences: {
       preload: path.join(__dirname, 'web-preload.js'),
