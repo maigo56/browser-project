@@ -4,7 +4,10 @@
   const noopShell = {
     platform: 'unknown',
     minimize: noop, toggleMaximize: noop, close: noop,
-    createTab: () => Promise.resolve(0), switchTab: noop, closeTab: noop,
+    createTab: () => Promise.resolve(0), switchTab: noop, closeTab: () => Promise.resolve({ ok: true }),
+    closeTabWithRemote: () => Promise.resolve({ ok: true, remoteClosed: false }),
+    createTabWithLink: () => Promise.resolve(0),
+    onShortcutCloseTabConfirm: () => () => {},
     navigate: noop, getTabList: () => Promise.resolve([]),
     goBack: noop, goForward: noop, reload: noop,
     getBookmarks: () => Promise.resolve([]), addBookmark: () => Promise.resolve([]), removeBookmark: () => Promise.resolve([]),
@@ -129,6 +132,17 @@
       } catch (e) {}
     };
 
+    window.__androidCloseTabResult = function (json) {
+      try {
+        const r = JSON.parse(json);
+        if (window.__androidCloseTabPending) {
+          const fn = window.__androidCloseTabPending;
+          window.__androidCloseTabPending = null;
+          fn(r);
+        }
+      } catch (e) {}
+    };
+
     window.__androidLanDevicesChanged = function () {
       emit('lanDevicesChanged', null);
     };
@@ -219,7 +233,24 @@
       close: () => bridge.finishApp(),
       createTab: (url) => { try { return Promise.resolve(bridge.jsCreateTab(url || '')); } catch (e) { return Promise.resolve(0); } },
       switchTab: (id) => { try { bridge.jsSwitchTab(id); } catch (e) {} return Promise.resolve(); },
-      closeTab: (id) => { try { bridge.jsCloseTab(id); } catch (e) {} return Promise.resolve(); },
+      closeTab: (id) => {
+        try {
+          const s = bridge.jsCloseTab(id);
+          if (s) return Promise.resolve(JSON.parse(s));
+        } catch (e) {}
+        return Promise.resolve({ ok: true });
+      },
+      closeTabWithRemote: (id, closeRemote) => {
+        try {
+          const s = bridge.jsCloseTabWithRemote(id, !!closeRemote);
+          const r = JSON.parse(s);
+          if (r.ok && r.pending) { return new Promise((resolve) => { window.__androidCloseTabPending = resolve; }); }
+          return Promise.resolve(r || { ok: true, remoteClosed: false });
+        } catch (e) { return Promise.resolve({ ok: true, remoteClosed: false }); }
+      },
+      createTabWithLink: (url, linkTo) => {
+        try { return Promise.resolve(bridge.jsCreateTabWithLink(url || '', linkTo ? JSON.stringify(linkTo) : '')); } catch (e) { return Promise.resolve(0); }
+      },
       navigate: (url) => { console.log('[app.js] shell.navigate ' + url); bridge.navigate(url); return Promise.resolve(); },
       getTabList: () => { try { return Promise.resolve(parseTabs(bridge.getTabList())); } catch (e) { return Promise.resolve([]); } },
       reopenClosedTab: () => { try { return Promise.resolve(!!bridge.reopenClosedTab()); } catch (e) { return Promise.resolve(false); } },
@@ -719,7 +750,9 @@
       closeBtn.textContent = '✕';
       closeBtn.addEventListener('click', (e) => {
         e.stopPropagation();
-        shell.closeTab(t.id);
+        shell.closeTab(t.id).then((r) => {
+          if (r && r.needConfirm) handleCloseTabConfirm(t.id, r.link);
+        }).catch(() => {});
       });
       el.appendChild(title);
       el.appendChild(closeBtn);
@@ -1395,6 +1428,24 @@
   // ── 局域网同步 ──
   let lanTabsPollTimer = null;
   const lanDeviceStatus = {};
+
+  function handleCloseTabConfirm(tabId, link) {
+    if (!link) return;
+    const dev = (lastLanDevices || []).find(d => d.id === link.remoteDeviceId);
+    const devName = dev ? (dev.name || ('设备-' + (dev.id || '').substring(0, 6))) : ((link.remoteDeviceId || '').substring(0, 8));
+    const msg = '是否同时关闭远程设备「' + devName + '」上的对应标签页？\n\n' + (link.remoteUrl || '');
+    if (window.confirm(msg)) {
+      shell.closeTabWithRemote(tabId, true).then((r) => {
+        if (r && r.ok) {
+          if (r.remoteClosed) toast('已关闭本地和远程标签页', 2000);
+          else if (r.error) toast('本地已关闭，无法关闭远程：' + r.error, 3500);
+          else toast('已关闭本地标签页（未关远程）', 2000);
+        }
+      }).catch(() => {});
+    } else {
+      shell.closeTabWithRemote(tabId, false).catch(() => {});
+    }
+  }
   let lastLanDevices = [];
 
   function setLanDeviceStatus(deviceId, state, message) {
@@ -1711,8 +1762,12 @@
       item.appendChild(main);
       item.appendChild(closeBtn);
       item.addEventListener('click', () => {
-        if (t.url && typeof shell.createTab === 'function') {
-          shell.createTab(t.url).catch(() => {});
+        if (t.url) {
+          if (typeof shell.createTabWithLink === 'function') {
+            shell.createTabWithLink(t.url, { remoteDeviceId: devId, remoteTabId: t.id, remoteUrl: t.url }).catch(() => {});
+          } else if (typeof shell.createTab === 'function') {
+            shell.createTab(t.url).catch(() => {});
+          }
           closePanel();
         }
       });
@@ -3863,7 +3918,9 @@
       if (ctrl && !e.shiftKey && !alt && k === 'w') {
         e.preventDefault();
         const active = lastTabs.find(t => t.active);
-        if (active) shell.closeTab(active.id).catch(() => {});
+        if (active) shell.closeTab(active.id).then((r) => {
+          if (r && r.needConfirm) handleCloseTabConfirm(active.id, r.link);
+        }).catch(() => {});
         return;
       }
       if (ctrl && !e.shiftKey && !alt && k === 'l') {
@@ -3896,6 +3953,14 @@
         e.preventDefault();
         shell.goForward().catch(() => {});
         return;
+      }
+    });
+  }
+
+  if (typeof shell.onShortcutCloseTabConfirm === 'function') {
+    shell.onShortcutCloseTabConfirm((info) => {
+      if (info && info.tabId !== undefined && info.link) {
+        handleCloseTabConfirm(info.tabId, info.link);
       }
     });
   }
