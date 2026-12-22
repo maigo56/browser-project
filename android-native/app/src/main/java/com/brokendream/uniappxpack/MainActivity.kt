@@ -337,9 +337,9 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun createTab(url: String?, deferLoad: Boolean = false, initialTitle: String? = null, background: Boolean = false, explicitId: Int = 0): Int {
+    private fun createTab(url: String?, deferLoad: Boolean = false, initialTitle: String? = null, background: Boolean = false, explicitId: Int = 0, linkTo: JSONObject? = null): Int {
         if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) {
-            runOnUiThread { createTab(url, deferLoad, initialTitle, background, explicitId) }
+            runOnUiThread { createTab(url, deferLoad, initialTitle, background, explicitId, linkTo) }
             return -1
         }
         val id = if (explicitId > 0) explicitId else nextTabId++
@@ -359,6 +359,7 @@ class MainActivity : Activity() {
         } else {
             wv.loadUrl(url?.takeIf { it.isNotBlank() } ?: "about:blank")
         }
+        if (linkTo != null) addTabLink(id, linkTo)
         if (!deferLoad && !background) switchTab(id)
         saveTabsState()
         return id
@@ -401,6 +402,27 @@ class MainActivity : Activity() {
             runOnUiThread { closeTab(id) }
             return
         }
+        doCloseTab(id)
+    }
+
+    private fun closeTabWithCheck(id: Int): JSONObject {
+        if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) {
+            runOnUiThread { closeTabWithCheck(id) }
+            return JSONObject().put("ok", true)
+        }
+        val link = getTabLinkByLocalId(id)
+        if (link != null) {
+            val r = JSONObject()
+            r.put("ok", false)
+            r.put("needConfirm", true)
+            r.put("link", link)
+            return r
+        }
+        doCloseTab(id)
+        return JSONObject().put("ok", true)
+    }
+
+    private fun doCloseTab(id: Int) {
         val idx = tabs.indexOfFirst { it.id == id }
         if (idx < 0) return
         val tab = tabs[idx]
@@ -409,6 +431,7 @@ class MainActivity : Activity() {
         try { tabContainer.removeView(tab.webView) } catch (e: Exception) {}
         try { tab.webView.destroy() } catch (e: Exception) {}
         tabs.removeAt(idx)
+        try { removeTabLink(id) } catch (e: Exception) {}
         if (activeTabId == id) {
             if (tabs.isEmpty()) {
                 activeTabId = -1
@@ -423,6 +446,40 @@ class MainActivity : Activity() {
         }
         notifyTabs()
         saveTabsState()
+    }
+
+    private fun closeTabWithRemote(id: Int, closeRemote: Boolean): JSONObject {
+        val r = JSONObject()
+        try {
+            val link = getTabLinkByLocalId(id)
+            if (link == null) {
+                runOnUiThread { doCloseTab(id) }
+                r.put("ok", true)
+                r.put("remoteClosed", false)
+                return r
+            }
+            var remoteOk = false
+            var remoteErr = ""
+            if (closeRemote) {
+                val remoteDeviceId = link.optString("remoteDeviceId", "")
+                val remoteTabId = link.optInt("remoteTabId", 0)
+                val cr = lanCloseTabSync(remoteDeviceId, remoteTabId)
+                if (cr.optBoolean("ok", false)) remoteOk = true
+                else remoteErr = cr.optString("error", "未知错误")
+            }
+            runOnUiThread {
+                try { removeTabLink(id) } catch (e: Exception) {}
+                doCloseTab(id)
+            }
+            r.put("ok", true)
+            r.put("remoteClosed", remoteOk)
+            if (!remoteOk && closeRemote && remoteErr.isNotEmpty()) r.put("error", remoteErr)
+            return r
+        } catch (e: Exception) {
+            r.put("ok", false)
+            r.put("error", e.message ?: "关闭失败")
+            return r
+        }
     }
 
     private fun notifyTabs() {
@@ -2579,6 +2636,51 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun readTabLinks(): JSONArray {
+        val s = prefs.getString("tab_links", "[]") ?: "[]"
+        return try { JSONArray(s) } catch (e: Exception) { JSONArray() }
+    }
+    private fun writeTabLinks(arr: JSONArray) {
+        prefs.edit().putString("tab_links", arr.toString()).apply()
+    }
+    private fun addTabLink(localTabId: Int, link: JSONObject?) {
+        if (link == null) return
+        val remoteDeviceId = link.optString("remoteDeviceId", "")
+        val remoteTabId = link.optInt("remoteTabId", 0)
+        if (remoteDeviceId.isEmpty() || remoteTabId <= 0) return
+        val list = readTabLinks()
+        val newList = JSONArray()
+        for (i in 0 until list.length()) {
+            val l = list.optJSONObject(i) ?: continue
+            if (l.optInt("localTabId", 0) != localTabId) newList.put(l)
+        }
+        val e = JSONObject()
+        e.put("localTabId", localTabId)
+        e.put("remoteDeviceId", remoteDeviceId)
+        e.put("remoteTabId", remoteTabId)
+        e.put("remoteUrl", link.optString("remoteUrl", ""))
+        e.put("createdAt", System.currentTimeMillis())
+        newList.put(e)
+        writeTabLinks(newList)
+    }
+    private fun removeTabLink(localTabId: Int) {
+        val list = readTabLinks()
+        val newList = JSONArray()
+        for (i in 0 until list.length()) {
+            val l = list.optJSONObject(i) ?: continue
+            if (l.optInt("localTabId", 0) != localTabId) newList.put(l)
+        }
+        if (newList.length() != list.length()) writeTabLinks(newList)
+    }
+    private fun getTabLinkByLocalId(localTabId: Int): JSONObject? {
+        val list = readTabLinks()
+        for (i in 0 until list.length()) {
+            val l = list.optJSONObject(i) ?: continue
+            if (l.optInt("localTabId", 0) == localTabId) return l
+        }
+        return null
+    }
+
     private fun readSettings(): JSONObject {
         val s = prefs.getString("settings", "{}") ?: "{}"
         return try { JSONObject(s) } catch (e: Exception) { JSONObject() }
@@ -3027,10 +3129,28 @@ class MainActivity : Activity() {
         fun jsCreateTab(url: String?): Int = createTab(url)
 
         @JavascriptInterface
+        fun jsCreateTabWithLink(url: String?, linkJson: String?): Int {
+            val linkObj = try { if (linkJson.isNullOrBlank()) null else JSONObject(linkJson) } catch (e: Exception) { null }
+            return createTab(url, linkTo = linkObj)
+        }
+
+        @JavascriptInterface
         fun jsSwitchTab(id: Int) { switchTab(id) }
 
         @JavascriptInterface
-        fun jsCloseTab(id: Int) { closeTab(id) }
+        fun jsCloseTab(id: Int): String = closeTabWithCheck(id).toString()
+
+        @JavascriptInterface
+        fun jsCloseTabWithRemote(id: Int, closeRemote: Boolean): String {
+            val pending = JSONObject()
+            pending.put("ok", true)
+            pending.put("pending", true)
+            Thread {
+                val r = closeTabWithRemote(id, closeRemote)
+                evalUi("window.__androidCloseTabResult && window.__androidCloseTabResult(" + JSONObject.quote(r.toString()) + ");")
+            }.start()
+            return pending.toString()
+        }
 
         @JavascriptInterface
         fun reopenClosedTab(): Boolean = this@MainActivity.reopenClosedTab()
