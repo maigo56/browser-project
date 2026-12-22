@@ -18,6 +18,8 @@ contextBridge.exposeInMainWorld('browserShell', {
   createTab: (url) => ipcRenderer.invoke('tab:create', url || ''),
   switchTab: (id) => ipcRenderer.invoke('tab:switch', id),
   closeTab: (id) => ipcRenderer.invoke('tab:close', id),
+  closeTabWithRemote: (id, closeRemote) => ipcRenderer.invoke('tab:close-with-remote', id, !!closeRemote),
+  createTabWithLink: (url, linkTo) => ipcRenderer.invoke('tab:create-with-link', url || '', linkTo || null),
   navigate: (url) => ipcRenderer.invoke('tab:navigate', url),
   getTabList: () => ipcRenderer.invoke('tab:get-list'),
   getClosedTabs: () => ipcRenderer.invoke('tab:get-closed'),
@@ -145,6 +147,13 @@ contextBridge.exposeInMainWorld('browserShell', {
     const listener = () => callback();
     ipcRenderer.on('shortcut:focus-address', listener);
     return () => ipcRenderer.removeListener('shortcut:focus-address', listener);
+  },
+
+  onShortcutCloseTabConfirm: (callback) => {
+    if (typeof callback !== 'function') return () => {};
+    const listener = (_event, info) => callback(info);
+    ipcRenderer.on('shortcut:close-tab-confirm', listener);
+    return () => ipcRenderer.removeListener('shortcut:close-tab-confirm', listener);
   },
 
   onDownloadDone: (callback) => {
