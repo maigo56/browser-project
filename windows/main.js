@@ -320,6 +320,36 @@ function findBookmarkByUrlFs(url) {
 
 // ── 朗读设置持久化 ──
 const settingsPath = path.join(userDataDir, 'settings.json');
+
+// ── 标签关联（tab_links.json）──
+const tabLinksPath = path.join(userDataDir, 'tab_links.json');
+function readTabLinks() {
+  const arr = readJsonSafe(tabLinksPath, null);
+  return Array.isArray(arr) ? arr : [];
+}
+function writeTabLinks(arr) { return writeJsonSafe(tabLinksPath, arr); }
+function addTabLink(localTabId, link) {
+  if (!link || !link.remoteDeviceId || !link.remoteTabId) return;
+  const list = readTabLinks();
+  const newList = list.filter(l => l.localTabId !== localTabId);
+  newList.push({
+    localTabId: localTabId,
+    remoteDeviceId: link.remoteDeviceId,
+    remoteTabId: link.remoteTabId,
+    remoteUrl: link.remoteUrl || '',
+    createdAt: Date.now()
+  });
+  writeTabLinks(newList);
+}
+function removeTabLink(localTabId) {
+  const list = readTabLinks();
+  const newList = list.filter(l => l.localTabId !== localTabId);
+  if (newList.length !== list.length) writeTabLinks(newList);
+}
+function getTabLinkByLocalId(localTabId) {
+  const list = readTabLinks();
+  return list.find(l => l.localTabId === localTabId) || null;
+}
 function readSettings() {
   try {
     const data = JSON.parse(fs.readFileSync(settingsPath, 'utf8'));
@@ -1893,7 +1923,10 @@ function attachShortcutHandler(wc) {
       sendToUi('shortcut:focus-address');
       handled = true;
     } else if (ctrl && !input.shift && !alt && key === 'w') {
-      if (activeTabId !== null) closeTab(activeTabId);
+      if (activeTabId !== null) {
+        const r = closeTab(activeTabId);
+        if (r && r.needConfirm) sendToUi('shortcut:close-tab-confirm', { tabId: activeTabId, link: r.link });
+      }
       handled = true;
     } else if (ctrl && !input.shift && !alt && key === 'l') {
       if (uiView) { try { uiView.webContents.focus(); } catch (e) {} }
@@ -1959,6 +1992,7 @@ function createTab(url, options) {
 
   const tab = { id, view, title: initialTitle, url: deferLoad ? 'about:blank' : (url || ''), pendingUrl: deferLoad ? (url || '') : '' };
   tabs.push(tab);
+  if (options && options.linkTo) addTabLink(id, options.linkTo);
   if (deferLoad || background) { try { view.setVisible(false); } catch (e) {} }
 
   // 把 target="_blank" 链接和 window.open 拦截为在当前窗口新建标签，
@@ -2040,7 +2074,32 @@ function switchTab(id) {
   saveTabsState();
 }
 
+async function closeTabWithRemote(id, closeRemote) {
+  const link = getTabLinkByLocalId(id);
+  if (!link) {
+    doCloseTab(id);
+    return { ok: true, remoteClosed: false };
+  }
+  let remoteOk = false;
+  let remoteErr = '';
+  if (closeRemote) {
+    const r = await lanCloseTab(link.remoteDeviceId, link.remoteTabId).catch((e) => ({ ok: false, error: e.message || '未知错误' }));
+    if (r && r.ok) remoteOk = true;
+    else remoteErr = (r && r.error) || '未知错误';
+  }
+  removeTabLink(id);
+  doCloseTab(id);
+  return { ok: true, remoteClosed: remoteOk, error: remoteErr };
+}
+
 function closeTab(id) {
+  const link = getTabLinkByLocalId(id);
+  if (link) return { ok: false, needConfirm: true, link: link };
+  doCloseTab(id);
+  return { ok: true };
+}
+
+function doCloseTab(id) {
   const idx = tabs.findIndex(t => t.id === id);
   if (idx === -1) return;
   const tab = tabs[idx];
@@ -2053,6 +2112,7 @@ function closeTab(id) {
   }
   try { tab.view.webContents.close(); } catch (e) {}
   tabs.splice(idx, 1);
+  try { removeTabLink(id); } catch (e) {}
 
   if (activeTabId === id) {
     if (tabs.length > 0) {
@@ -2102,7 +2162,10 @@ ipcMain.on('shortcut:key', (e, action) => {
       sendToUi('shortcut:focus-address');
       break;
     case 'close-tab':
-      if (activeTabId !== null) closeTab(activeTabId);
+      if (activeTabId !== null) {
+        const r2 = closeTab(activeTabId);
+        if (r2 && r2.needConfirm) sendToUi('shortcut:close-tab-confirm', { tabId: activeTabId, link: r2.link });
+      }
       break;
     case 'focus-address':
       if (uiView) { try { uiView.webContents.focus(); } catch (e) {} }
@@ -2145,6 +2208,8 @@ ipcMain.handle('ui:get-height', () => currentUiHeight);
 ipcMain.handle('tab:create', (e, url) => createTab(url));
 ipcMain.handle('tab:switch', (e, id) => switchTab(id));
 ipcMain.handle('tab:close', (e, id) => closeTab(id));
+ipcMain.handle('tab:close-with-remote', (e, id, closeRemote) => closeTabWithRemote(id, !!closeRemote));
+ipcMain.handle('tab:create-with-link', (e, url, linkTo) => createTab(url, { linkTo: linkTo || null }));
 ipcMain.handle('tab:navigate', (e, url) => {
   if (activeTabId === null) {
     createTab(url);
