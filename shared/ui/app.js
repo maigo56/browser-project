@@ -641,6 +641,11 @@
   const lanTabsDeviceSelect = $('lan-tabs-device-select');
   const lanTabsRefresh = $('lan-tabs-refresh');
   const lanTabsList = $('lan-tabs-list');
+  const confirmPanel = $('confirm-panel');
+  const confirmTitle = $('confirm-title');
+  const confirmMessage = $('confirm-message');
+  const confirmBtnOk = $('confirm-btn-ok');
+  const confirmBtnCancel = $('confirm-btn-cancel');
   const lanDeviceEditPanel = $('lan-device-edit-panel');
   const lanEditName = $('lan-edit-name');
   const lanEditHost = $('lan-edit-host');
@@ -899,6 +904,7 @@
     if (lanTabsPanel) lanTabsPanel.classList.toggle('hidden', name !== 'lan-tabs');
     if (logsPanel) logsPanel.classList.toggle('hidden', name !== 'logs');
     if (lanDeviceEditPanel) lanDeviceEditPanel.classList.toggle('hidden', name !== 'lan-device-edit');
+    if (confirmPanel) confirmPanel.classList.toggle('hidden', name !== 'confirm');
     syncUiHeight();
     if (name === 'bookmark') {
       if (bmManageMode) toggleBmManageMode(false);
@@ -964,6 +970,7 @@
       if (lanTabsPanel) lanTabsPanel.classList.toggle('hidden', prev !== 'lan-tabs');
       if (logsPanel) logsPanel.classList.toggle('hidden', prev !== 'logs');
       if (lanDeviceEditPanel) lanDeviceEditPanel.classList.toggle('hidden', prev !== 'lan-device-edit');
+      if (confirmPanel) confirmPanel.classList.toggle('hidden', prev !== 'confirm');
       if (closingName === 'lan-tabs') stopLanTabsPanel();
       if (prev === 'bookmark') renderBookmarks();
       const _ov = pendingParentOverride;
@@ -1001,6 +1008,7 @@
     if (lanTabsPanel) lanTabsPanel.classList.add('hidden');
     if (logsPanel) logsPanel.classList.add('hidden');
     if (lanDeviceEditPanel) lanDeviceEditPanel.classList.add('hidden');
+    if (confirmPanel) confirmPanel.classList.add('hidden');
     if (closingName === 'lan-tabs') stopLanTabsPanel();
     promptCallback = null;
     syncUiHeight();
@@ -1428,6 +1436,24 @@
   // ── 局域网同步 ──
   let lanTabsPollTimer = null;
   const lanDeviceStatus = {};
+
+  let confirmResolve = null;
+  function showConfirm(title, message) {
+    return new Promise((resolve) => {
+      confirmResolve = resolve;
+      if (confirmTitle) confirmTitle.textContent = title || '确认';
+      if (confirmMessage) confirmMessage.textContent = message || '';
+      openPanel('confirm', panelOpen);
+    });
+  }
+  function resolveConfirm(ok) {
+    const r = confirmResolve;
+    confirmResolve = null;
+    if (r) { try { r(!!ok); } catch (e) {} }
+    closePanel();
+  }
+  if (confirmBtnOk) confirmBtnOk.addEventListener('click', () => resolveConfirm(true));
+  if (confirmBtnCancel) confirmBtnCancel.addEventListener('click', () => resolveConfirm(false));
 
   function handleCloseTabConfirm(tabId, link) {
     if (!link) return;
@@ -3972,7 +3998,7 @@
   (function moveOrphanPanels() {
     const pl = document.getElementById('panel-layer');
     if (!pl) return;
-    ['logs-panel', 'lan-device-edit-panel'].forEach(id => {
+    ['logs-panel', 'lan-device-edit-panel', 'confirm-panel'].forEach(id => {
       const el = document.getElementById(id);
       if (el && el.parentNode !== pl) {
         try { pl.appendChild(el); } catch (e) {}
