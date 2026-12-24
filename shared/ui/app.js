@@ -1460,17 +1460,22 @@
     const dev = (lastLanDevices || []).find(d => d.id === link.remoteDeviceId);
     const devName = dev ? (dev.name || ('设备-' + (dev.id || '').substring(0, 6))) : ((link.remoteDeviceId || '').substring(0, 8));
     const msg = '是否同时关闭远程设备「' + devName + '」上的对应标签页？\n\n' + (link.remoteUrl || '');
-    if (window.confirm(msg)) {
-      shell.closeTabWithRemote(tabId, true).then((r) => {
-        if (r && r.ok) {
-          if (r.remoteClosed) toast('已关闭本地和远程标签页', 2000);
-          else if (r.error) toast('本地已关闭，无法关闭远程：' + r.error, 3500);
-          else toast('已关闭本地标签页（未关远程）', 2000);
-        }
-      }).catch(() => {});
-    } else {
-      shell.closeTabWithRemote(tabId, false).catch(() => {});
-    }
+    console.log('[confirm] closeTabWithRemote=' + typeof shell.closeTabWithRemote);
+    showConfirm('关闭标签页', msg).then((ok) => {
+      if (ok) {
+        if (typeof shell.closeTabWithRemote !== 'function') { toast('当前平台不支持远程关闭', 2500); return; }
+        shell.closeTabWithRemote(tabId, true).then((r) => {
+          if (r && r.ok) {
+            if (r.remoteClosed) toast('已关闭本地和远程标签页', 2000);
+            else if (r.error) toast('本地已关闭，无法关闭远程：' + r.error, 3500);
+            else toast('已关闭本地标签页（未关远程）', 2000);
+          }
+        }).catch(() => {});
+      } else {
+        if (typeof shell.closeTabWithRemote !== 'function') { toast('当前平台不支持远程关闭', 2500); return; }
+        shell.closeTabWithRemote(tabId, false).catch(() => {});
+      }
+    });
   }
   let lastLanDevices = [];
 
