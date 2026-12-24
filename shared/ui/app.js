@@ -755,9 +755,16 @@
       closeBtn.textContent = '✕';
       closeBtn.addEventListener('click', (e) => {
         e.stopPropagation();
-        shell.closeTab(t.id).then((r) => {
-          if (r && r.needConfirm) handleCloseTabConfirm(t.id, r.link);
-        }).catch(() => {});
+        console.log('[closeTab] click id=' + t.id);
+        try {
+          const p = shell.closeTab(t.id);
+          Promise.resolve(p).then((r) => {
+            console.log('[closeTab] result=' + JSON.stringify(r));
+            if (r && r.needConfirm) handleCloseTabConfirm(t.id, r.link);
+          }).catch((err) => { console.error('[closeTab] error: ' + (err && err.message ? err.message : err)); });
+        } catch (err) {
+          console.error('[closeTab] sync error: ' + (err && err.message ? err.message : err));
+        }
       });
       el.appendChild(title);
       el.appendChild(closeBtn);
