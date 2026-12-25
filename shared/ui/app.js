@@ -3566,7 +3566,11 @@
         closeBtn.title = '关闭';
         closeBtn.addEventListener('click', (e) => {
           e.stopPropagation();
-          shell.closeTab(t.id).catch(() => {});
+          console.log('[tabPanel] click close id=' + t.id);
+          shell.closeTab(t.id).then((r) => {
+            console.log('[tabPanel] result=' + JSON.stringify(r));
+            if (r && r.needConfirm) handleCloseTabConfirm(t.id, r.link);
+          }).catch(() => {});
         });
         item.appendChild(dot);
         item.appendChild(main);
