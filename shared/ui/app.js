@@ -1231,7 +1231,7 @@
     folderBtnDelete.addEventListener('click', async () => {
       const f = folderEditState.folder;
       if (!f || typeof f.id !== 'string' || !f.id.trim()) return;
-      if (!window.confirm('删除文件夹「' + (f.name || '') + '」及其全部内容？')) return;
+      if (!(await showConfirm('删除文件夹', '删除文件夹「' + (f.name || '') + '」及其全部内容？'))) return;
       await shell.deleteFolder(f.id).catch(() => {});
       closePanel();
       renderBookmarks();
@@ -1613,7 +1613,7 @@
       removeBtn.className = 'danger';
       removeBtn.title = '移除已配对设备';
       removeBtn.addEventListener('click', async () => {
-        if (!window.confirm('移除设备「' + (dev.name || '') + '」？')) return;
+        if (!(await showConfirm('移除设备', '移除设备「' + (dev.name || '') + '」？'))) return;
         if (typeof shell.lanRemoveDevice !== 'function') return;
         const list = await shell.lanRemoveDevice(dev.id).catch(() => []);
         delete lanDeviceStatus[dev.id];
@@ -1787,7 +1787,7 @@
       closeBtn.title = '关闭对方标签页';
       closeBtn.addEventListener('click', async (e) => {
         e.stopPropagation();
-        if (!window.confirm('关闭对方设备的这个标签页？')) return;
+        if (!(await showConfirm('关闭远程标签页', '关闭对方设备的这个标签页？'))) return;
         if (typeof shell.lanCloseTab !== 'function') return;
         const cr = await shell.lanCloseTab(devId, t.id).catch(() => ({ ok: false, error: '未知错误' }));
         if (cr && cr.ok) {
@@ -1858,7 +1858,7 @@
 
   if (conflictsClear) {
     conflictsClear.addEventListener('click', async () => {
-      if (!window.confirm('清空全部冲突记录？未处理的冲突将被丢弃。')) return;
+      if (!(await showConfirm('清空冲突记录', '清空全部冲突记录？未处理的冲突将被丢弃。'))) return;
       if (typeof shell.clearConflicts !== 'function') return;
       await shell.clearConflicts().catch(() => {});
       renderConflicts();
@@ -2742,7 +2742,7 @@
     del.title = '删除';
     del.addEventListener('click', async (e) => {
       e.stopPropagation();
-      if (!window.confirm('删除书签「' + (bm.title || bm.url || '') + '」？')) return;
+      if (!(await showConfirm('删除书签', '删除书签「' + (bm.title || bm.url || '') + '」？'))) return;
       await shell.removeBookmarkById(bm.id).catch(() => {});
       renderBookmarks();
       updateBookmarkButtonState();
