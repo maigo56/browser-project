@@ -2845,7 +2845,7 @@
     delBtn.addEventListener('click', async (e) => {
       e.stopPropagation();
       if (!folder || typeof folder.id !== 'string' || !folder.id.trim()) return;
-      if (!window.confirm('删除文件夹「' + (folder.name || '') + '」及其全部内容？')) return;
+      if (!(await showConfirm('删除文件夹', '删除文件夹「' + (folder.name || '') + '」及其全部内容？'))) return;
       await shell.deleteFolder(folder.id).catch(() => {});
       renderBookmarks();
       updateBookmarkButtonState();
@@ -3100,7 +3100,7 @@
       const list = await shell.getBookmarksTree().catch(() => []);
       const roots = getBmSelectedRoots(list);
       if (roots.length === 0) return;
-      if (!window.confirm('删除选中的 ' + roots.length + ' 项及其全部内容？')) return;
+      if (!(await showConfirm('批量删除', '删除选中的 ' + roots.length + ' 项及其全部内容？'))) return;
       for (const id of roots) {
         const item = list.find(x => x.id === id);
         if (!item) continue;
@@ -3789,22 +3789,22 @@
     }
   }
 
-  if (historyDelToday) historyDelToday.addEventListener('click', () => {
+  if (historyDelToday) historyDelToday.addEventListener('click', async () => {
     const start = new Date(); start.setHours(0, 0, 0, 0);
-    if (!window.confirm('删除今天之前的所有历史记录？')) return;
+    if (!(await showConfirm('删除历史记录', '删除今天之前的所有历史记录？'))) return;
     if (typeof shell.deleteHistoryBefore !== 'function') return;
     shell.deleteHistoryBefore(start.getTime()).then(() => renderHistory()).catch(() => {});
   });
 
-  if (historyDelWeek) historyDelWeek.addEventListener('click', () => {
+  if (historyDelWeek) historyDelWeek.addEventListener('click', async () => {
     const ts = Date.now() - 7 * 24 * 60 * 60 * 1000;
-    if (!window.confirm('删除 7 天前的所有历史记录？')) return;
+    if (!(await showConfirm('删除历史记录', '删除 7 天前的所有历史记录？'))) return;
     if (typeof shell.deleteHistoryBefore !== 'function') return;
     shell.deleteHistoryBefore(ts).then(() => renderHistory()).catch(() => {});
   });
 
-  if (historyDelAll) historyDelAll.addEventListener('click', () => {
-    if (!window.confirm('删除全部历史记录？此操作不可撤销。')) return;
+  if (historyDelAll) historyDelAll.addEventListener('click', async () => {
+    if (!(await showConfirm('清空历史记录', '删除全部历史记录？此操作不可撤销。'))) return;
     if (typeof shell.deleteHistoryBefore !== 'function') return;
     shell.deleteHistoryBefore(Date.now() + 86400000).then(() => renderHistory()).catch(() => {});
   });
